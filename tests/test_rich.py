@@ -94,13 +94,15 @@ def test_order_raw_text_and_real_repeats():
         " 引用 ",
         text,
         "@小乙",
-        "[表情0]",
+        "[惊讶]",
         "**原文**\n",
         "@全体成员",
         text,
         "[未知消息]",
     ]
-    assert all(set(row) == {"type", "text"} for row in rows)
+    # Face rows may also carry a numeric asset id and a display name.
+    assert all(set(row) <= {"type", "text", "id", "name"} for row in rows)
+    assert all(row["type"] == "face" for row in rows if set(row) != {"type", "text"})
 
 
 def test_at_scopes_and_outgoing_does_not_echo_input():
@@ -122,10 +124,10 @@ def test_raw_fallback_and_quoted_media_are_separate():
         "message_type": "103",
         "content": " body \n",
     }
-    rows=snapshot([],raw)
-    assert rows[0]=={"type":"quote","text":"[附件]"}
-    assert rows[1]['url']==URL and rows[1]['type'] in ('image','file')
-    assert rows[2:]==[{"type":"text","text":" body \n"}]
+    rows = snapshot([], raw)
+    assert rows[0] == {"type": "quote", "text": "[附件]"}
+    assert rows[1]["url"] == URL and rows[1]["type"] in ("image", "file")
+    assert rows[2:] == [{"type": "text", "text": " body \n"}]
     assert snapshot([Obj(type="Reply", chain=[Obj(type="Image", file=URL)])]) == [
         {"type": "quote", "text": "[图片]"}
     ]
@@ -371,3 +373,18 @@ def test_host_roots_when_running(monkeypatch):
         Path("/astrbot/data/temp"),
         Path("/astrbot/data/plugin_data/astrbot_plugin_groupchat/media"),
     )
+
+
+def test_face_labels_and_asset_ids():
+    # Adapter text wins; a bare numeric id is the only thing that may address a bundled file.
+    row = snapshot([{"type": "face", "id": 14}])[0]
+    assert row["type"] == "face" and row["id"] == "14" and row["name"] == "微笑"
+    assert row["text"] == "[微笑]"
+    named = snapshot([{"type": "face", "id": 999, "name": "自定义"}])[0]
+    assert named["name"] == "自定义" and named["text"] == "[自定义]"
+    # Unknown id stays textual and carries no asset reference.
+    unknown = snapshot([{"type": "face", "id": 99999}])[0]
+    assert unknown == {"type": "face", "text": "[表情]"}
+    # A non-numeric id must never become a path fragment.
+    injected = snapshot([{"type": "face", "id": "../x", "name": "坏"}])[0]
+    assert "id" not in injected and injected["text"] == "[坏]"

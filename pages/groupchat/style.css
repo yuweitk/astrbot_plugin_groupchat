@@ -230,3 +230,26 @@ button.author-avatar:hover { outline: 2px solid var(--ring); }
   #mention-menu { left: 6px; width: calc(100% - 12px); }
   .message-actions button, #send-mode, #reply-clear { min-height: 32px; }
 }
+
+/* Markdown message body: no external styles, no layout escape. */
+.mr-text.markdown { display: block; overflow-wrap: anywhere; }
+.mr-text.markdown > :first-child { margin-top: 0; }
+.mr-text.markdown > :last-child { margin-bottom: 0; }
+.mr-text.markdown p { margin: 0 0 .45em; }
+.mr-text.markdown h1, .mr-text.markdown h2, .mr-text.markdown h3,
+.mr-text.markdown h4, .mr-text.markdown h5, .mr-text.markdown h6 { margin: .5em 0 .35em; line-height: 1.3; }
+.mr-text.markdown h1 { font-size: 1.3em; } .mr-text.markdown h2 { font-size: 1.2em; }
+.mr-text.markdown h3 { font-size: 1.1em; }
+.mr-text.markdown ul, .mr-text.markdown ol { margin: .3em 0 .45em; padding-left: 1.35em; }
+.mr-text.markdown blockquote { margin: .35em 0; padding: .1em 0 .1em .7em; border-left: 3px solid var(--line); color: var(--soft); }
+.mr-text.markdown code { padding: .1em .35em; border-radius: 5px; background: var(--canvas); font-size: .92em; }
+.mr-text.markdown pre.md-code { margin: .4em 0; padding: .55em .7em; overflow: auto; max-height: 22em; border-radius: 8px; background: var(--canvas); }
+.mr-text.markdown pre.md-code code { padding: 0; background: none; }
+.mr-text.markdown hr { border: 0; border-top: 1px solid var(--line); margin: .6em 0; }
+.mr-text.markdown a { color: var(--brand); text-decoration: underline; }
+.mr-text.markdown img { max-width: min(100%, 320px); max-height: 320px; border-radius: 8px; display: block; margin: .35em 0; }
+.mr-text.markdown table.md-table { border-collapse: collapse; margin: .4em 0; font-size: .95em; display: block; overflow-x: auto; max-width: 100%; }
+.mr-text.markdown th, .mr-text.markdown td { border: 1px solid var(--line); padding: .25em .5em; text-align: left; }
+.mr-text.markdown th { background: var(--canvas); }
+.mr-text.markdown .md-at { color: var(--brand); font-weight: 600; }
+img.face-img { width: 1.55em; height: 1.55em; vertical-align: -.32em; margin: 0 .08em; }

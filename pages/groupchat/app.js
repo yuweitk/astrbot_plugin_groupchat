@@ -1,4 +1,5 @@
 import { setupMentions, validMember } from './mention.js';
+import { renderMarkdown, markdownText, safeUrl } from './markdown.js';
 
 const bridge = window.AstrBotPluginPage;
 const $ = id => document.getElementById(id);
@@ -246,7 +247,7 @@ const avatarHosts = ['qlogo.cn', '*.qlogo.cn', 'qpic.cn', '*.qpic.cn'];
 const sources = hosts => hosts.map(host => `https://${host}`).join(' ');
 const policy = document.createElement('meta');
 policy.httpEquiv = 'Content-Security-Policy';
-policy.content = `img-src data: https://*.myqcloud.com ${sources([...mediaHosts, ...avatarHosts])}; media-src data: ${sources(mediaHosts)}`;
+policy.content = `img-src data: 'self' https://*.myqcloud.com ${sources([...mediaHosts, ...avatarHosts])}; media-src data: 'self' ${sources(mediaHosts)}`;
 document.head.append(policy);
 function qqMedia(value, hosts = mediaHosts) {
   if (typeof value !== 'string' || value.length > 8192 || /[\s\x00-\x1f\x7f\\#]/.test(value)) return '';
@@ -468,13 +469,38 @@ function fillBubble(bubble, view, m) {
     let cls = 'mr-text';
     switch (type) {
       case 'text': break;
-      case 'markdown': cls += ' markdown'; text ||= '[Markdown]'; break;
+      case 'markdown':
+        // Render inside a detached element; the sanitizer only emits known tags.
+        {
+          const md = node('span', 'mr-text markdown');
+          md.innerHTML = renderMarkdown(text || '');
+          summary.push(markdownText(text));
+          bubble.append(md);
+          return;
+        }
       case 'at':
         cls = 'mention';
         text = text || asText(part.name) || '成员';
         if (!text.startsWith('@')) text = '@' + text;
         break;
-      case 'face': cls = 'face'; text ||= asText(part.name) || '[表情]'; break;
+      case 'face': {
+        const label = asText(part.name) || asText(part.text).replace(/^\[|\]$/g, '') || '表情';
+        const id = asText(part.id);
+        const img = /^\d{1,4}$/.test(id) ? node('img', 'face-img') : null;
+        if (img) {
+          img.alt = label;
+          img.title = label;
+          img.loading = 'lazy';
+          img.decoding = 'async';
+          img.src = `./qface/s${id}.gif`;
+          img.onerror = () => { img.replaceWith(node('span', 'face', `[${label}]`)); };
+          summary.push(`[${label}]`);
+          bubble.append(img);
+          return;
+        }
+        cls = 'face'; text = `[${label}]`;
+        break;
+      }
       case 'quote': cls = 'quoted'; text ||= quote || '引用消息'; break;
       default: cls = 'missing'; text = '[暂不支持的消息]';
     }
@@ -496,7 +522,7 @@ function releaseMedia(row) {
 function plainBody(m) {
   if (!m.parts?.length) return asText(m.text);
   return m.parts.filter(part => ['text', 'markdown', 'at', 'face'].includes(part?.type))
-    .map(part => asText(part.text) || asText(part.name)).join('');
+    .map(part => part?.type === 'markdown' ? markdownText(asText(part.text)) : (asText(part.text) || asText(part.name))).join('');
 }
 function secondsLeft(ts, limit) {
   const age = Date.now() / 1000 - Number(ts);
@@ -1115,7 +1141,7 @@ function poll() {
 }
 function showVersion() {
   $('sync').textContent = backendVersion ? `v${backendVersion} · 自动同步` : '自动同步';
-  if (backendVersion && backendVersion !== '0.9.1') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
+  if (backendVersion && backendVersion !== '0.9.2') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
 }
 async function refresh() {
   if (!connected) {

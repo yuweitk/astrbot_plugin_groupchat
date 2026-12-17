@@ -106,7 +106,7 @@ class WebApiMixin(
         return jsonify(
             success=True,
             data={
-                "version": "0.9.1",
+                "version": "0.9.2",
                 "pending": await asyncio.to_thread(self.pending.size)
                 if hasattr(self, "pending")
                 else 0,
@@ -149,7 +149,7 @@ class WebApiMixin(
                 if key[1] == "private"
                 else ""
             )
-        return jsonify(success=True, data=rows, count=len(rows), version="0.9.1")
+        return jsonify(success=True, data=rows, count=len(rows), version="0.9.2")
 
     def _display_name(self, key: store.Scope, known: str, platform) -> str:
         _, kind, peer = key
