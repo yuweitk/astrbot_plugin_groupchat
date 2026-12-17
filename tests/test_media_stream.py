@@ -1,6 +1,7 @@
 """Range parsing and streamed delivery, exercised without touching QQ."""
 
 import asyncio
+import base64
 from types import SimpleNamespace as Obj
 
 import pytest
@@ -138,3 +139,44 @@ def test_stream_body_matches_range():
     body = b"abcdefghij" * 20
     response_span = media_stream.parse_range("bytes=100-199", len(body))
     assert b"".join(media_stream.chunks(body, *response_span)) == body[100:200]
+
+
+def test_media_data_legacy_payload(tmp_path):
+    """The fallback endpoint must still return a data URL for image display."""
+    from quart import Quart
+
+    from astrbot_plugin_groupchat import web_api
+
+    log = store.Journal(tmp_path, tmp_path / "missing")
+    scope = ("A", "group", "G")
+    body = b"legacy-bytes"
+    log.append(
+        scope,
+        source="incoming",
+        msg_id="m",
+        parts=[{"type": "image", "mime": "image/png", "blob": body}],
+    )
+
+    class Plugin(web_api.WebApiMixin):
+        pass
+
+    plugin = Plugin()
+    plugin.log = log
+    app = Quart(__name__)
+    base = {"bot": "A", "kind": "group", "chat": "G", "seq": "1", "index": "0"}
+
+    async def run():
+        async with app.test_request_context("/media_data", query_string=base):
+            resp = await plugin.api_media_data()
+        payload = await resp.get_json()
+        assert payload["success"] is True
+        assert payload["data"].startswith("data:image/png;base64,")
+        assert base64.b64decode(payload["data"].split(",", 1)[1]) == body
+
+        async with app.test_request_context(
+            "/media_data", query_string={**base, "bot": "B"}
+        ):
+            missing = await plugin.api_media_data()
+        assert (await missing.get_json())["success"] is False
+
+    asyncio.run(run())

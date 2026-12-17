@@ -70,7 +70,8 @@ class WebApiMixin(
             ("notices", "群资料变化", "GET"),
             ("directory", "会话资料与申请列表", "GET"),
             ("typing", "发送私聊输入状态", "POST"),
-            ("media", "读取本会话的媒体内容", "GET"),
+            ("media", "读取本会话的媒体流", "GET"),
+            ("media_data", "读取本会话的媒体（base64 兼容）", "GET"),
             ("search", "本地消息搜索", "GET"),
             ("workbench", "会话偏好", "GET"),
             ("preferences", "更新单会话偏好", "POST"),
@@ -107,7 +108,7 @@ class WebApiMixin(
         return jsonify(
             success=True,
             data={
-                "version": "0.9.3",
+                "version": "0.9.4",
                 "pending": await asyncio.to_thread(self.pending.size)
                 if hasattr(self, "pending")
                 else 0,
@@ -150,7 +151,7 @@ class WebApiMixin(
                 if key[1] == "private"
                 else ""
             )
-        return jsonify(success=True, data=rows, count=len(rows), version="0.9.3")
+        return jsonify(success=True, data=rows, count=len(rows), version="0.9.4")
 
     def _display_name(self, key: store.Scope, known: str, platform) -> str:
         _, kind, peer = key
@@ -299,23 +300,45 @@ class WebApiMixin(
         resp.headers["Cache-Control"] = "private, no-store"
         return resp
 
-    async def api_media(self):
-        """Serve cached bytes with Range support instead of a base64 JSON blob."""
+    async def _media_payload(self):
+        """Validate scope and load cached bytes. Returns (error, meta, body).
+
+        ``meta`` carries the validated seq/index so callers never re-read the
+        request and never trust an unchecked value.
+        """
         scope = scope_for(request.args)
         seq = request.args.get("seq", 0, type=int)
         index = request.args.get("index", -1, type=int)
         if not scope or not 0 < seq < 2**63 or not 0 <= index < 2**31:
-            return error("媒体参数错误")
+            return error("媒体参数错误"), None, None
         archived = request.args.get("archive") == "1"
         if archived and not self._web_admin():
-            return error("仅后台管理员可查看撤回附件")
+            return error("仅后台管理员可查看撤回附件"), None, None
         meta = await asyncio.to_thread(self.log.media, scope, seq, index, archived)
         if not meta:
-            return error("媒体未缓存或已经过期")
+            return error("媒体未缓存或已经过期"), None, None
         data = await asyncio.to_thread(self.log.media_bytes, scope, seq, index, archived)
         if not data:
-            return error("媒体内容不可用")
-        body = data["content"]
+            return error("媒体内容不可用"), None, None
+        return None, {"mime": meta["mime"], "seq": seq, "index": index}, data["content"]
+
+    async def api_media_data(self):
+        """Legacy JSON shape kept for the image fallback path only."""
+        failure, meta, body = await self._media_payload()
+        if failure is not None:
+            return failure
+        payload = await asyncio.to_thread(base64.b64encode, body)
+        resp = jsonify(
+            success=True, data=f"data:{meta['mime']};base64,{payload.decode('ascii')}"
+        )
+        resp.headers["Cache-Control"] = "private, no-store"
+        return resp
+
+    async def api_media(self):
+        """Serve cached bytes with Range support instead of a base64 JSON blob."""
+        failure, meta, body = await self._media_payload()
+        if failure is not None:
+            return failure
         mime = str(meta["mime"] or "application/octet-stream")
         total = len(body)
         try:
@@ -335,7 +358,7 @@ class WebApiMixin(
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": media_stream.content_disposition(
-                f"media-{seq}-{index}"
+                f"media-{meta['seq']}-{meta['index']}"
             ),
         }
         if span:

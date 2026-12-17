@@ -27,7 +27,7 @@ async function request(path, params, post = false) {
     if (['moderate','directory'].includes(path) && Array.isArray(result.items) && typeof result.status === 'string') {
       return { success: true, data: result };
     }
-    if (path === 'media' && typeof result === 'string' && result.startsWith('data:')) {
+    if (['media', 'media_data'].includes(path) && typeof result === 'string' && result.startsWith('data:')) {
       return { success: true, data: result };
     }
     if (path === 'stats' && result.by_kind) return {success:true,data:result};
@@ -382,10 +382,14 @@ function mediaPart(view, seq, part, index) {
         // legacy base64 payload so an image is never lost.
         img.onerror = async () => {
           if (!valid()) return;
-          if (fellBack || !part.media || part.archive) return unavailable();
+          // Any stream failure falls back once through the authenticated bridge.
+          // Archived media stays protected because the server re-checks admin.
+          if (fellBack) return unavailable();
           fellBack = true;
           try {
-            const { data } = await request('media', { ...target(view.chat), seq, index });
+            const params = { ...target(view.chat), seq, index };
+            if (part.archive) params.archive = '1';
+            const { data } = await request('media_data', params);
             if (!valid() || typeof data !== 'string' || !data.startsWith('data:image/')) return unavailable();
             img.src = data;
           } catch { if (valid()) unavailable(); }
@@ -1163,7 +1167,7 @@ function poll() {
 }
 function showVersion() {
   $('sync').textContent = backendVersion ? `v${backendVersion} · 自动同步` : '自动同步';
-  if (backendVersion && backendVersion !== '0.9.3') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
+  if (backendVersion && backendVersion !== '0.9.4') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
 }
 async function refresh() {
   if (!connected) {
