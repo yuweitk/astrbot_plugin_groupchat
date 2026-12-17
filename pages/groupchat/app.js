@@ -144,11 +144,115 @@ function renderList() {
     info.append(top, meta, bottom);
     item.append(avatar, info);
     item.onclick = () => openChat(c);
+    // 右键（桌面）与长按（触屏）打开会话操作菜单。
+    item.oncontextmenu = e => { e.preventDefault(); openChatMenu(c, item, e.clientX, e.clientY); };
+    bindLongPress(item, c);
     return item;
   });
   if (!items.length) items.push(node('p', 'hint', listing && !chats.length ? '正在加载会话…' :
     query ? '没有匹配的会话' : repliesOnly ? '暂无回复我的消息' : '暂无会话记录'));
   list.replaceChildren(...items);
+}
+
+// 会话操作菜单：桌面右键、触屏长按。只作用于本插件的本地记录。
+let chatMenu = null;
+function closeChatMenu() {
+  if (!chatMenu) return;
+  chatMenu.remove();
+  chatMenu = null;
+}
+function bindLongPress(item, chat) {
+  let timer = 0;
+  const cancel = () => { clearTimeout(timer); timer = 0; };
+  item.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return; // 鼠标交给 contextmenu
+    cancel();
+    timer = setTimeout(() => {
+      timer = 0;
+      item.dataset.longpressed = '1';
+      const box = item.getBoundingClientRect();
+      openChatMenu(chat, item, box.left + box.width / 2, box.top + 40);
+    }, 520);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(t =>
+    item.addEventListener(t, cancel, { passive: true }));
+  // 长按后不要顺带触发点击进入会话
+  item.addEventListener('click', e => {
+    if (item.dataset.longpressed) {
+      delete item.dataset.longpressed;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+}
+function openChatMenu(chat, item, x, y) {
+  closeChatMenu();
+  const menu = node('div', 'chat-menu');
+  menu.setAttribute('role', 'menu');
+  const label = node('p', 'chat-menu-title', title(chat));
+  const pin = node('button', 'chat-menu-item', chat.pinned ? '取消置顶' : '置顶会话');
+  pin.onclick = () => { closeChatMenu(); togglePin(chat); };
+  const del = node('button', 'chat-menu-item danger', '删除会话记录');
+  del.onclick = () => { closeChatMenu(); confirmDeleteChat(chat); };
+  menu.append(label, pin, del);
+  document.body.append(menu);
+  // 视口内定位，避免菜单被裁掉
+  const box = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - box.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, innerHeight - box.height - 8))}px`;
+  chatMenu = menu;
+  setTimeout(() => {
+    document.addEventListener('pointerdown', outside, { once: true });
+    document.addEventListener('keydown', esc, { once: true });
+  });
+  function outside(e) { if (!menu.contains(e.target)) closeChatMenu(); }
+  function esc(e) { if (e.key === 'Escape') closeChatMenu(); }
+}
+async function togglePin(chat) {
+  try {
+    await request('preferences', { ...target(chat), pinned: !chat.pinned }, true);
+    chat.pinned = !chat.pinned;
+    renderList();
+  } catch (e) {
+    $('list-error').textContent = e.hint || '置顶操作失败';
+  }
+}
+async function confirmDeleteChat(chat) {
+  const name = title(chat);
+  const ok = await askConfirm(
+    `删除「${name}」的本地记录？`,
+    '只删除本插件保存的消息、附件、收藏和置顶设置。QQ 上的消息不受影响，AstrBot 自身的会话历史也不会被清除。此操作无法撤销。',
+    '删除',
+  );
+  if (!ok) return;
+  try {
+    const data = await request('delete_chat', { ...target(chat), confirm: name }, true);
+    chats = chats.filter(c => keyOf(c) !== keyOf(chat));
+    if (current && current.key === keyOf(chat)) openChat(null);
+    renderList();
+    $('list-error').textContent = `已删除 ${data.messages || 0} 条本地记录`;
+  } catch (e) {
+    $('list-error').textContent = e.hint || '删除失败';
+  }
+}
+// 页内确认框，避免部分内置浏览器屏蔽原生 confirm()。
+function askConfirm(heading, detail, action) {
+  return new Promise(resolve => {
+    const dialog = node('dialog', 'gc-confirm');
+    const h = node('h2', '', heading);
+    const p = node('p', '', detail);
+    const row = node('div', 'gc-confirm-actions');
+    const no = node('button', '', '取消');
+    const yes = node('button', 'danger', action || '确认');
+    row.append(no, yes);
+    dialog.append(h, p, row);
+    const done = value => { dialog.close(); dialog.remove(); resolve(value); };
+    no.onclick = () => done(false);
+    yes.onclick = () => done(true);
+    dialog.oncancel = e => { e.preventDefault(); done(false); };
+    document.body.append(dialog);
+    dialog.showModal();
+  });
 }
 
 async function loadChats() {
@@ -1167,7 +1271,7 @@ function poll() {
 }
 function showVersion() {
   $('sync').textContent = backendVersion ? `v${backendVersion} · 自动同步` : '自动同步';
-  if (backendVersion && backendVersion !== '0.9.4') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
+  if (backendVersion && backendVersion !== '0.9.5') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
 }
 async function refresh() {
   if (!connected) {

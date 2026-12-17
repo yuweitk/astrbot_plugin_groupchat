@@ -75,6 +75,7 @@ class WebApiMixin(
             ("search", "本地消息搜索", "GET"),
             ("workbench", "会话偏好", "GET"),
             ("preferences", "更新单会话偏好", "POST"),
+            ("delete_chat", "删除本会话的本地记录", "POST"),
             ("history", "会话历史", "GET"),
             ("original", "管理员查看撤回留档", "GET"),
             ("moderate", "群管理员操作", "POST"),
@@ -108,7 +109,7 @@ class WebApiMixin(
         return jsonify(
             success=True,
             data={
-                "version": "0.9.4",
+                "version": "0.9.5",
                 "pending": await asyncio.to_thread(self.pending.size)
                 if hasattr(self, "pending")
                 else 0,
@@ -151,7 +152,7 @@ class WebApiMixin(
                 if key[1] == "private"
                 else ""
             )
-        return jsonify(success=True, data=rows, count=len(rows), version="0.9.4")
+        return jsonify(success=True, data=rows, count=len(rows), version="0.9.5")
 
     def _display_name(self, key: store.Scope, known: str, platform) -> str:
         _, kind, peer = key
@@ -366,6 +367,35 @@ class WebApiMixin(
         return StreamingResponse(
             media_stream.chunks(body, start, end), status_code=status, headers=headers
         )
+
+    async def api_delete_chat(self):
+        """Delete one conversation's local records after explicit confirmation.
+
+        The client must echo the conversation name, so an accidental click can
+        never wipe a chat. Only this plugin's own database is touched.
+        """
+        body = await json_body()
+        scope = scope_for(body)
+        if not scope:
+            return error("需要明确机器人、会话类型及会话标识")
+        expect = str(body.get("confirm") or "").strip()
+        if not expect:
+            return error("请确认要删除的会话名称")
+        name = await asyncio.to_thread(self._chat_name, scope)
+        if expect not in (name, scope[2]):
+            return error("会话名称不匹配，未执行删除")
+        result = await asyncio.to_thread(self.log.delete_chat, scope)
+        return jsonify(success=True, data={"success": True, **result})
+
+    def _chat_name(self, scope) -> str:
+        """Best-effort display name for a conversation, used as delete confirmation."""
+        with self.log.connection() as db:
+            row = db.execute(
+                """SELECT title FROM messages WHERE bot=? AND kind=? AND chat=?
+                AND title<>'' ORDER BY seq DESC LIMIT 1""",
+                scope,
+            ).fetchone()
+        return str(row["title"] if row else "") or scope[2]
 
     async def api_read(self):
         body = await json_body()

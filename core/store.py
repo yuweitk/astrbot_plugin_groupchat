@@ -536,6 +536,31 @@ class Journal:
                 )
             ]
 
+    def delete_chat(self, scope: Scope) -> dict:
+        """Remove one conversation's local records.
+
+        Messages cascade to rich_parts / media / media_jobs / recalled /
+        originals / private_targets / delivered / wb_favorites. Session
+        preferences (pin, note, takeover) are dropped too, so a deleted chat
+        never reappears as a ghost entry. Only this plugin's own database is
+        touched; the AstrBot history and the QQ side are left alone.
+        """
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            media = db.execute(
+                f"""SELECT coalesce(sum(size),0) FROM media JOIN messages USING(seq)
+                WHERE {MATCH}""",
+                (*scope,),
+            ).fetchone()[0]
+            rows = db.execute(
+                f"DELETE FROM messages WHERE {MATCH}", (*scope,)
+            ).rowcount
+            prefs = db.execute(
+                "DELETE FROM wb_preferences WHERE bot=? AND kind=? AND chat=?",
+                (*scope,),
+            ).rowcount
+            return {"messages": rows, "media_bytes": int(media or 0), "preferences": prefs}
+
     def stats(self) -> dict:
         with self.connection() as db:
             result = dict(
