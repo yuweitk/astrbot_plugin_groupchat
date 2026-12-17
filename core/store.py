@@ -363,9 +363,29 @@ class Journal:
             return result
 
     def media(self, scope: Scope, seq: int, index: int, archived: bool = False):
+        """Return cached metadata only; bytes are read lazily by ``media_bytes``.
+
+        ``archived`` selects the recalled-message store. It is not an
+        authorization check; callers must verify the operator separately.
+        """
         with self.connection() as db:
             return db.execute(
-                f"SELECT mime,content FROM media JOIN messages USING(seq) WHERE {MATCH} AND seq=? AND idx=? AND EXISTS(SELECT 1 FROM recalled WHERE seq=messages.seq)=?",
+                f"""SELECT mime,size FROM media JOIN messages USING(seq)
+                WHERE {MATCH} AND seq=? AND idx=?
+                AND EXISTS(SELECT 1 FROM recalled WHERE seq=messages.seq)=?""",
+                (*scope, seq, index, int(archived)),
+            ).fetchone()
+
+    def media_bytes(self, scope: Scope, seq: int, index: int, archived: bool = False):
+        """Load one cached payload after the caller has already authorized the scope.
+
+        Same contract as :meth:`media`: scope isolation only, no admin check.
+        """
+        with self.connection() as db:
+            return db.execute(
+                f"""SELECT content FROM media JOIN messages USING(seq)
+                WHERE {MATCH} AND seq=? AND idx=?
+                AND EXISTS(SELECT 1 FROM recalled WHERE seq=messages.seq)=?""",
                 (*scope, seq, index, int(archived)),
             ).fetchone()
 

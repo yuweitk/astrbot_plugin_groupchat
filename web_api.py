@@ -9,10 +9,11 @@ import re
 import time
 
 from quart import jsonify, request
+from starlette.responses import StreamingResponse
 
 from astrbot.api import logger
 
-from .core import composer, sdk_outbox, sender, store
+from .core import composer, media_stream, sdk_outbox, sender, store
 from .core.directory import DirectoryMixin
 from .core.keyboards import check_keyboard
 from .core.materials import MaterialsMixin
@@ -106,7 +107,7 @@ class WebApiMixin(
         return jsonify(
             success=True,
             data={
-                "version": "0.9.2",
+                "version": "0.9.3",
                 "pending": await asyncio.to_thread(self.pending.size)
                 if hasattr(self, "pending")
                 else 0,
@@ -149,7 +150,7 @@ class WebApiMixin(
                 if key[1] == "private"
                 else ""
             )
-        return jsonify(success=True, data=rows, count=len(rows), version="0.9.2")
+        return jsonify(success=True, data=rows, count=len(rows), version="0.9.3")
 
     def _display_name(self, key: store.Scope, known: str, platform) -> str:
         _, kind, peer = key
@@ -299,6 +300,7 @@ class WebApiMixin(
         return resp
 
     async def api_media(self):
+        """Serve cached bytes with Range support instead of a base64 JSON blob."""
         scope = scope_for(request.args)
         seq = request.args.get("seq", 0, type=int)
         index = request.args.get("index", -1, type=int)
@@ -307,15 +309,40 @@ class WebApiMixin(
         archived = request.args.get("archive") == "1"
         if archived and not self._web_admin():
             return error("仅后台管理员可查看撤回附件")
-        row = await asyncio.to_thread(self.log.media, scope, seq, index, archived)
-        if not row:
+        meta = await asyncio.to_thread(self.log.media, scope, seq, index, archived)
+        if not meta:
             return error("媒体未缓存或已经过期")
-        payload = await asyncio.to_thread(base64.b64encode, row["content"])
-        resp = jsonify(
-            success=True, data=f"data:{row['mime']};base64,{payload.decode('ascii')}"
+        data = await asyncio.to_thread(self.log.media_bytes, scope, seq, index, archived)
+        if not data:
+            return error("媒体内容不可用")
+        body = data["content"]
+        mime = str(meta["mime"] or "application/octet-stream")
+        total = len(body)
+        try:
+            span = media_stream.parse_range(request.headers.get("Range"), total)
+        except ValueError:
+            resp = error("请求的字节区间超出范围")
+            resp.headers["Content-Range"] = f"bytes */{total}"
+            resp.status_code = 416
+            return resp
+        start, end = span if span else (0, total - 1)
+        length = end - start + 1
+        status = 206 if span else 200
+        headers = {
+            "Content-Type": mime,
+            "Content-Length": str(length),
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": media_stream.content_disposition(
+                f"media-{seq}-{index}"
+            ),
+        }
+        if span:
+            headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+        return StreamingResponse(
+            media_stream.chunks(body, start, end), status_code=status, headers=headers
         )
-        resp.headers["Cache-Control"] = "private, no-store"
-        return resp
 
     async def api_read(self):
         body = await json_body()

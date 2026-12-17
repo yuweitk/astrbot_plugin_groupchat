@@ -48,7 +48,7 @@ def test_locked_then_reopen(tmp_path, kind):
     assert [r["source"] for r in rows] == ["auto", "incoming"]
     assert (
         rows[0]["quote_seq"] == rows[1]["seq"]
-        and log.media(scope, rows[0]["seq"], 0)["content"] == b"example"
+        and log.media_bytes(scope, rows[0]["seq"], 0)["content"] == b"example"
     )
     assert log.history(("B", kind, "U")) == []
     assert log.stats()["by_kind"] == {kind: 2}

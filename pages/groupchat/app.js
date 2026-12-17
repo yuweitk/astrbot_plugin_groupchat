@@ -293,16 +293,6 @@ function authorAvatar(view, m, name, mine) {
   avatar.onclick = e => { if (e.detail === 0) add(); }; // 键盘和辅助技术激活
   return avatar;
 }
-function mediaData(type, data) {
-  if (typeof data !== 'string') return '';
-  const comma = data.indexOf(',');
-  if (comma < 0 || comma > 128 || comma === data.length - 1) return '';
-  const mime = /^data:([\w.+-]+\/[\w.+-]+);base64$/i.exec(data.slice(0, comma))?.[1].toLowerCase();
-  if (!mime || /[^a-z0-9+/=]/i.test(data.slice(comma + 1))) return '';
-  if (type === 'file') return 'data:application/octet-stream;base64' + data.slice(comma);
-  if (type === 'image' && !/^image\/(png|jpe?g|gif|webp|avif|bmp|apng)$/.test(mime)) return '';
-  return mime.startsWith(type + '/') ? data : '';
-}
 
 const viewer = $('viewer');
 $('viewer-close').onclick = () => viewer.close();
@@ -336,6 +326,16 @@ function fileName(part) {
   const name = asText(part.name).trim();
   return /[\\/:?\u0000-\u001f]/.test(name) ? '' : name;
 }
+// Same-origin streaming endpoint: keeps the dashboard cookie, supports Range.
+function mediaUrl(view, seq, index, part) {
+  const c = view.chat;
+  const query = new URLSearchParams({
+    bot: c.bot, kind: c.kind, chat: c.openid, seq: String(seq), index: String(index),
+  });
+  if (part?.archive) query.set('archive', '1');
+  return `/api/v1/plugins/extensions/astrbot_plugin_groupchat/media?${query}`;
+}
+
 function mediaPart(view, seq, part, index) {
   const { type } = part;
   const label = mediaNames.get(type);
@@ -360,9 +360,8 @@ function mediaPart(view, seq, part, index) {
     try {
       let src = remote;
       if (part.media === true) {
-        const { data } = await request('media', { ...target(view.chat), seq, index, ...(part.archive ? {archive: '1'} : {}) });
-        if (!valid()) return;
-        src = mediaData(type, data);
+        // Direct stream: the browser fetches bytes itself and can seek in audio/video.
+        src = mediaUrl(view, seq, index, part);
       }
       if (!src) return unavailable();
       if (type === 'file') {
@@ -378,7 +377,19 @@ function mediaPart(view, seq, part, index) {
         const img = node('img', 'thumbnail');
         img.alt = '消息图片';
         img.referrerPolicy = 'no-referrer';
-        img.onerror = unavailable;
+        let fellBack = false;
+        // Lossless path is the stream; if the host cannot serve it, fall back to the
+        // legacy base64 payload so an image is never lost.
+        img.onerror = async () => {
+          if (!valid()) return;
+          if (fellBack || !part.media || part.archive) return unavailable();
+          fellBack = true;
+          try {
+            const { data } = await request('media', { ...target(view.chat), seq, index });
+            if (!valid() || typeof data !== 'string' || !data.startsWith('data:image/')) return unavailable();
+            img.src = data;
+          } catch { if (valid()) unavailable(); }
+        };
         img.onload = () => {
           if (!valid()) return;
           const open = node('button', 'enlarge');
@@ -392,7 +403,15 @@ function mediaPart(view, seq, part, index) {
         const player = node(type, 'player');
         player.controls = true;
         player.playsInline = true;
-        player.onerror = unavailable;
+        player.preload = 'metadata';
+        player.onerror = () => {
+          if (!valid()) return;
+          const link = node('a', 'media-action', `下载${label}`);
+          link.href = src;
+          link.rel = 'noopener noreferrer';
+          link.download = '';
+          box.replaceChildren(node('span', 'missing', `[${label}] 浏览器无法播放，可下载原文件`), link);
+        };
         player.src = src;
         box.replaceChildren(player);
         player.play().catch(() => { /* 浏览器限制异步播放时保留原生播放键。 */ });
@@ -517,7 +536,10 @@ const bodies = new WeakMap();
 const refs = new WeakMap();
 function releaseMedia(row) {
   for (const box of row.querySelectorAll('.media.image')) imageObserver?.unobserve(box);
-  for (const player of row.querySelectorAll('.player')) player.pause();
+  for (const player of row.querySelectorAll('.player')) {
+    // Stop the network request too, not just playback.
+    try { player.pause(); player.removeAttribute('src'); player.load(); } catch { /* already detached */ }
+  }
 }
 function plainBody(m) {
   if (!m.parts?.length) return asText(m.text);
@@ -1141,7 +1163,7 @@ function poll() {
 }
 function showVersion() {
   $('sync').textContent = backendVersion ? `v${backendVersion} · 自动同步` : '自动同步';
-  if (backendVersion && backendVersion !== '0.9.2') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
+  if (backendVersion && backendVersion !== '0.9.3') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
 }
 async function refresh() {
   if (!connected) {

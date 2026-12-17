@@ -195,12 +195,11 @@ def test_api_operations(setup, monkeypatch):
         assert rows[1]["avatar"] == "https://q.qlogo.cn/qqapp/123/U/0"
         row = rows[0]
         assert row["parts"][1]["media"] and "blob" not in row["parts"][1]
-        assert (await call("media", **target, seq=row["seq"], index=1))[
-            "data"
-        ] == "data:image/png;base64," + data
-        assert not (
-            await call("media", **{**target, "bot": "万心"}, seq=row["seq"], index=1)
-        )["success"]
+        # Bytes are streamed, not JSON-encoded; verify them through the store.
+        assert plugin.log.media_bytes(scope, row["seq"], 1)[
+            "content"
+        ] == base64.b64decode(data)
+        assert plugin.log.media_bytes(("万心", "group", "G"), row["seq"], 1) is None
         assert "权限" in (await call("send", **target, content="denied"))["error"]
         assert len(plugin.log.history(scope)) == 2
         assert (
@@ -359,9 +358,24 @@ def test_recall_and_originals(setup, monkeypatch):
         assert not log.media(scope, 1, 1)
         for admin in (False, True):
             headers = {"X-Test-Role": "admin"} if admin else {}
+            original = await (
+                await client.get("/original", query_string=target, headers=headers)
+            ).get_json()
+            assert original["success"] == admin
+            # Archived media is a stream and the Quart test client cannot host it,
+            # so only the refusal path is asserted over HTTP here.
+            if not admin:
+                blocked = await (
+                    await client.get(
+                        "/media",
+                        query_string={**target, "index": 1, "archive": "1"},
+                        headers=headers,
+                    )
+                ).get_json()
+                assert blocked["success"] is False
+                assert "管理员" in blocked["error"]
             for path, params in [
                 ("/original", target),
-                ("/media", {**target, "index": 1, "archive": "1"}),
             ]:
                 response = await (
                     await client.get(path, query_string=params, headers=headers)

@@ -58,7 +58,7 @@ def test_recovery(tmp_path):
     job = log.media_jobs()[0]
     log.finish_media(job, rich.media_bytes(out.getvalue()))
     log = store.Journal(tmp_path, tmp_path / "missing")
-    assert log.media(scope, 1, 0)["content"] == out.getvalue()
+    assert log.media_bytes(scope, 1, 0)["content"] == out.getvalue()
     assert log.media(("B", "private", "U"), 1, 0) is None
     assert log.media(("A", "group", "U"), 1, 0) is None
     assert log.history(scope)[0]["parts"] == [{"type": "image", "media": True}]
