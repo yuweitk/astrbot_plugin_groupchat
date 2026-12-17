@@ -58,7 +58,8 @@ option { background: var(--paper); }
 .reply-badge, #reply-count { color: var(--red); background: var(--blush); }
 .scroll { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 #chat-list { flex: 1; padding: 8px; }
-.chat-item { display: flex; width: 100%; padding: 13px 10px; gap: 12px; text-align: left; border-radius: 14px; border: 1px solid transparent; margin-bottom: 3px; }
+.chat-item { display: flex; width: 100%; padding: 13px 6px 13px 10px; gap: 12px; text-align: left; border-radius: 14px; border: 1px solid transparent; margin-bottom: 3px; align-items: center; cursor: pointer; }
+.chat-item:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .chat-item[aria-current=true] { background: var(--tint); border-color: var(--ring); }
 .avatar { align-self: flex-start; margin-top: 2px; width: 42px; height: 42px; border-radius: 14px; font-size: 18px; font-weight: 600; color: var(--brand); background: var(--tint); }
 .chat-item[aria-current=true] .avatar { color: white; background: var(--solid); }
@@ -289,4 +290,17 @@ dialog.gc-confirm p { font-size: 13px; line-height: 1.65; color: var(--soft); }
 }
 .gc-confirm-actions button.danger {
   background: var(--red); border-color: var(--red); color: #fff; font-weight: 600;
+}
+
+/* 会话项右侧的「⋯」操作入口：触控友好，独立于会话点击 */
+.chat-item > .ci-info { flex: 1; min-width: 0; }
+.ci-more {
+  flex: none; width: 34px; height: 34px; border-radius: 10px; border: 0;
+  background: none; color: var(--soft); font-size: 18px; line-height: 1;
+  cursor: pointer; display: grid; place-items: center; padding: 0;
+}
+.ci-more:hover, .ci-more:focus-visible { background: var(--tint); color: var(--ink); }
+@media (pointer: coarse) {
+  /* 触屏把热区做大，避免点不中 */
+  .ci-more { width: 40px; height: 40px; font-size: 20px; }
 }

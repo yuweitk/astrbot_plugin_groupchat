@@ -126,7 +126,10 @@ function renderList() {
   $('reply-count').textContent = sum(matches, 'replies') || '';
   $('side-foot').textContent = `${rows.length} 个会话 · ${sum(rows, repliesOnly ? 'replies' : 'unread')} 条未读`;
   const items = rows.map(c => {
-    const item = node('button', 'chat-item');
+    // div 而非 button：会话项内还要放「⋯」按钮，HTML 不允许 button 嵌套。
+    const item = node('div', 'chat-item');
+    item.setAttribute('role', 'button');
+    item.tabIndex = 0;
     item.setAttribute('aria-current', String(current?.key === keyOf(c)));
     item.title = `${title(c)} · ${botName(c)}`;
     const avatar = makeAvatar(title(c), c.avatar, c.kind);
@@ -142,11 +145,26 @@ function renderList() {
     if (c.replies) bottom.append(node('span', 'reply-badge', `${c.replies} 回复`));
     if (!repliesOnly && c.unread) bottom.append(node('span', 'count', c.unread));
     info.append(top, meta, bottom);
-    item.append(avatar, info);
+    // 显式入口：触屏上长按不可靠，也容易与点击冲突，故提供可见的「⋯」按钮。
+    const more = node('button', 'ci-more', '⋯');
+    more.type = 'button';
+    more.setAttribute('aria-label', `${title(c)} 的操作菜单`);
+    more.title = '会话操作';
+    more.onclick = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const box = more.getBoundingClientRect();
+      openChatMenu(c, item, box.right - 4, box.bottom + 4);
+    };
+    // 按钮内按下时不要冒泡去触发会话项自己的点击
+    more.onpointerdown = e => e.stopPropagation();
+
+    item.append(avatar, info, more);
     item.onclick = () => openChat(c);
-    // 右键（桌面）与长按（触屏）打开会话操作菜单。
+    item.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openChat(c); }
+    };
     item.oncontextmenu = e => { e.preventDefault(); openChatMenu(c, item, e.clientX, e.clientY); };
-    bindLongPress(item, c);
     return item;
   });
   if (!items.length) items.push(node('p', 'hint', listing && !chats.length ? '正在加载会话…' :
@@ -154,36 +172,12 @@ function renderList() {
   list.replaceChildren(...items);
 }
 
-// 会话操作菜单：桌面右键、触屏长按。只作用于本插件的本地记录。
+// 会话操作菜单。入口：会话项右侧「⋯」按钮（主）与桌面右键（辅）。
 let chatMenu = null;
 function closeChatMenu() {
   if (!chatMenu) return;
   chatMenu.remove();
   chatMenu = null;
-}
-function bindLongPress(item, chat) {
-  let timer = 0;
-  const cancel = () => { clearTimeout(timer); timer = 0; };
-  item.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse') return; // 鼠标交给 contextmenu
-    cancel();
-    timer = setTimeout(() => {
-      timer = 0;
-      item.dataset.longpressed = '1';
-      const box = item.getBoundingClientRect();
-      openChatMenu(chat, item, box.left + box.width / 2, box.top + 40);
-    }, 520);
-  });
-  ['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(t =>
-    item.addEventListener(t, cancel, { passive: true }));
-  // 长按后不要顺带触发点击进入会话
-  item.addEventListener('click', e => {
-    if (item.dataset.longpressed) {
-      delete item.dataset.longpressed;
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  }, true);
 }
 function openChatMenu(chat, item, x, y) {
   closeChatMenu();
@@ -196,10 +190,14 @@ function openChatMenu(chat, item, x, y) {
   del.onclick = () => { closeChatMenu(); confirmDeleteChat(chat); };
   menu.append(label, pin, del);
   document.body.append(menu);
-  // 视口内定位，避免菜单被裁掉
+  // 先量尺寸再定位：下方放不下就向上翻转，左右也夹在视口内。
   const box = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - box.width - 8))}px`;
-  menu.style.top = `${Math.max(8, Math.min(y, innerHeight - box.height - 8))}px`;
+  const gap = 6;
+  let left = Math.min(x, innerWidth - box.width - 8);
+  let top = y;
+  if (top + box.height > innerHeight - 8) top = y - box.height - gap * 4;
+  menu.style.left = `${Math.max(8, left)}px`;
+  menu.style.top = `${Math.max(8, Math.min(top, innerHeight - box.height - 8))}px`;
   chatMenu = menu;
   setTimeout(() => {
     document.addEventListener('pointerdown', outside, { once: true });
@@ -1271,7 +1269,7 @@ function poll() {
 }
 function showVersion() {
   $('sync').textContent = backendVersion ? `v${backendVersion} · 自动同步` : '自动同步';
-  if (backendVersion && backendVersion !== '0.9.5') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
+  if (backendVersion && backendVersion !== '0.9.6') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
 }
 async function refresh() {
   if (!connected) {
