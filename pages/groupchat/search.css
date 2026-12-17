@@ -1,0 +1,60 @@
+.gc-search {
+  width: min(660px, 96vw);
+  height: min(720px, 92dvh);
+  max-width: 100%;
+  max-height: 100%;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+.gc-search[open] { display: flex; flex-direction: column; gap: 12px; }
+.gc-search::backdrop { background: #10172e66; }
+.gc-search-bar, .gc-search-meta { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.gc-search-bar, .gc-search form { flex: none; }
+.gc-search-bar button { padding: 7px 14px; min-height: 36px; color: var(--brand); background: var(--tint); }
+.gc-search-bar .gc-search-submit { color: white; background: var(--solid); flex: 1; }
+.gc-search form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 10px; }
+.gc-search label, .gc-search-status, .gc-search-meta { font-size: 13px; color: var(--soft); }
+.gc-search input, .gc-search select {
+  display: block;
+  width: 100%;
+  height: 38px;
+  margin-top: 3px;
+  padding: 6px 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.gc-search-list { overflow: auto; min-height: 96px; flex: 1; border-top: 1px solid var(--line); }
+.gc-search-hit {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 12px 8px;
+  align-items: stretch;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.gc-search-meta { flex-wrap: wrap; }
+.gc-search-meta bdi { font-weight: 600; color: var(--ink); }
+.gc-search-tags { color: var(--brand); }
+.gc-search-text { white-space: pre-wrap; unicode-bidi: plaintext; }
+@media (max-width: 600px) {
+  .gc-search { padding: 12px; width: 100%; height: 100dvh; border-radius: 0; }
+  .gc-search form { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .gc-search form label:first-child, .gc-search form .gc-search-bar { grid-column: 1 / -1; }
+  .gc-search input, .gc-search select { font-size: 16px; padding-inline: 4px; }
+  .gc-search-bar button { min-height: 40px; }
+  #btn-history-search { width: 32px; }
+}
+@media (max-height: 520px) {
+  .gc-search[open] { display: block; height: 100dvh; padding: 8px 12px; }
+  .gc-search > * + * { margin-top: 8px; }
+}

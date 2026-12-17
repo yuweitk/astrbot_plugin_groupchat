@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <title>消息中心 · AstrBot</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./directory.css">
+  <link rel="stylesheet" href="./search.css">
+  <link rel="stylesheet" href="./workbench.css">
+  <link rel="stylesheet" href="./materials.css">
+  <link rel="stylesheet" href="./notices.css">
+  <link rel="stylesheet" href="./keyboards.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <g id="chat"><path d="M20 13a5 5 0 0 1-5 5H9l-5 3v-6a5 5 0 0 1-1-3V8a5 5 0 0 1 5-5h7a5 5 0 0 1 5 5Z"/><path d="M8 9h7m-7 4h4"/></g>
+      <g id="refresh"><path d="M20 4v6h-6M4 20v-6h6M4 9a8.4 8.4 0 0 1 16 1M20 15a8.4 8.4 0 0 1-16-1"/></g>
+      <g id="robot"><rect x="3" y="6" width="18" height="14" rx="4"/><path d="M12 6V2H9m0 10v2m6-2v2"/></g>
+      <g id="reply"><path d="M10 5 3 12l7 7v-5c5 0 8 0 11 4 0-8-5-9-11-9Z"/></g>
+      <g id="photo"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 18 5-4 3 2 5-5 4 4"/></g>
+    </defs>
+  </svg>
+  <div class="app" id="app">
+    <aside aria-label="会话列表">
+      <header class="side-head">
+        <span class="logo"><svg><use href="#chat"/></svg></span>
+        <h1>消息中心</h1><span id="unread" class="count" hidden></span>
+        <button id="btn-refresh" class="icon" aria-label="刷新会话" title="刷新会话"><svg><use href="#refresh"/></svg></button>
+      </header>
+      <div class="filters">
+        <label class="field"><svg><use href="#robot"/></svg><select id="bot" aria-label="机器人"><option value="">全部机器人</option></select></label>
+        <label class="field"><svg><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input id="search" type="search" placeholder="搜索会话、ID 或消息" aria-label="搜索会话"></label>
+        <div class="tabs" aria-label="会话类型">
+          <button data-kind="all" aria-pressed="true">全部</button>
+          <button data-kind="group" aria-pressed="false">群聊</button>
+          <button data-kind="private" aria-pressed="false">私聊</button>
+        </div>
+        <button id="replies" aria-pressed="false"><svg><use href="#reply"/></svg>回复我的<span id="reply-count"></span></button>
+      </div>
+      <div id="list-error" class="error" role="status"></div>
+      <div id="chat-list" class="scroll"><p class="hint">正在连接 AstrBot…</p></div>
+      <footer><span id="side-foot"></span><button id="storage-status" title="查看插件存档状态">存档</button><span id="sync">等待连接</span></footer>
+    </aside>
+    <main>
+      <div id="welcome">
+        <div class="illustration"><svg><use href="#chat"/></svg></div>
+        <h2>选择一个会话</h2>
+        <p>在左侧选择群聊或私聊，查看消息并回复</p>
+      </div>
+      <section id="thread" aria-label="当前会话" hidden>
+        <header class="main-head">
+          <button class="icon" id="back" aria-label="返回会话列表"><svg><path d="m14 5-7 7 7 7"/></svg></button>
+          <div class="head-info"><h2 id="head-name"></h2><div id="head-meta"></div></div>
+          <button id="btn-history" class="icon" aria-label="刷新消息" title="刷新消息"><svg><use href="#refresh"/></svg></button>
+        </header>
+        <button id="past" hidden>正在查看历史上下文 · 返回最近消息</button>
+        <div id="reply-info" hidden>只看回复我的 · 不标已读<button id="full">查看完整会话</button></div>
+        <div id="history-error" class="error" role="status"></div>
+        <div class="timeline">
+          <div id="msg-area" class="scroll" tabindex="0" aria-label="聊天记录"></div>
+          <button id="latest" hidden>↓ 回到最新</button>
+          <div id="mention-menu" hidden>
+            <div class="mention-head"><span id="mention-info" role="status"></span><button id="mention-close" aria-label="关闭成员候选">×</button></div>
+            <div id="mention-list" role="listbox" aria-label="提及候选"></div>
+            <div id="mention-pages"></div>
+          </div>
+        </div>
+        <div class="composer">
+          <div class="send-mode">
+            <select id="send-mode" aria-label="发送方式">
+              <option value="active">主动发送</option>
+              <option value="reply">被动回复</option>
+            </select>
+            <span id="reply-target"></span>
+            <button id="reply-clear" hidden>改为主动</button>
+            <div id="composer-actions"></div>
+          </div>
+          <div id="quote-bar" class="preview" hidden>
+            <svg><use href="#reply"/></svg><span id="quote-text"></span>
+            <button id="btn-quote-x" class="icon" aria-label="取消引用">×</button>
+          </div>
+          <div id="img-bar" class="preview" hidden>
+            <img id="img-thumb" alt="待发送图片"><span id="img-label"></span>
+            <button id="btn-img-x" class="icon" aria-label="移除附件">×</button>
+          </div>
+          <div id="mentions" aria-label="提及成员"></div>
+          <div id="extras" hidden>
+            <div id="extensions"></div>
+            <div class="attachment-options" aria-label="选择附件">
+              <button data-type="image">图片</button><button data-type="video">视频</button>
+              <button data-type="audio">语音</button><button data-type="file">文件</button>
+            </div>
+            <p id="formats"></p>
+            <div class="card-options">
+              <label><input type="checkbox" id="use-card"> 图文卡片</label>
+              <input id="keyboard-id" maxlength="128" placeholder="按钮模板 ID（可选）" aria-label="按钮模板 ID">
+            </div>
+            <div id="card-fields" hidden>
+              <span style="grid-column: 1 / -1">卡片单独发送，请勿搭配正文、附件和 @。</span>
+              <input data-card="title" maxlength="128" placeholder="标题" aria-label="卡片标题">
+              <input data-card="description" maxlength="1024" placeholder="描述（可选）" aria-label="卡片描述">
+              <input data-card="url" maxlength="2048" type="url" placeholder="链接 https://" aria-label="卡片链接">
+              <input data-card="pic_url" maxlength="2048" type="url" placeholder="配图 https://" aria-label="卡片配图链接">
+            </div>
+          </div>
+          <div id="compose-warning" role="status"></div>
+          <textarea id="input" aria-autocomplete="list" aria-controls="mention-list" rows="2" aria-label="输入消息" placeholder="输入消息，点击消息气泡可引用"></textarea>
+          <div class="tools">
+            <button id="pick" class="icon" title="选择附件、拖入或粘贴（单件 5 MiB）" aria-label="添加附件"><svg><use href="#photo"/></svg></button>
+            <input type="file" id="file" hidden>
+            <button id="more" aria-controls="extras" aria-expanded="false">更多</button>
+            <button id="typing" title="发送输入中状态" hidden>输入中</button>
+            <label><input type="checkbox" id="use-md" checked> Markdown</label>
+            <span class="shortcut">Ctrl / ⌘ + Enter</span>
+            <button id="btn-send" disabled>发送<svg><path d="m3 4 18 8-18 8 3-8Zm3 8h8"/></svg></button>
+          </div>
+          <div id="status" role="status"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <dialog id="recall-dialog" aria-labelledby="recall-title">
+    <h2 id="recall-title">确认撤回这条消息？</h2>
+    <p id="recall-preview"></p>
+    <form method="dialog">
+      <button autofocus>取消</button>
+      <button id="recall-confirm" type="button">确认撤回</button>
+    </form>
+  </dialog>
+  <dialog id="viewer" aria-label="查看原图">
+    <button id="viewer-close" aria-label="关闭原图">×</button>
+    <button id="viewer-zoom" aria-label="切换原始大小"><img id="original" alt="消息原图" referrerpolicy="no-referrer"></button>
+  </dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

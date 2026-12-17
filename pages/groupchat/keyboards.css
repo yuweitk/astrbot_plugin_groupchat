@@ -1,0 +1,47 @@
+.kb-dialog {
+  width: min(760px, 96vw);
+  max-height: 90dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 18px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.kb-dialog::backdrop { background: #10172e66; }
+.kb-bar, .kb-strip { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.kb-target, .kb-details, .kb-status { color: var(--soft); font-size: 13px; }
+.kb-target { margin: 8px 0 14px; }
+.kb-dialog button { flex: none; padding: 7px 10px; color: var(--brand); background: var(--tint); }
+.kb-dialog .kb-primary { background: var(--solid); color: white; }
+.kb-dialog :is(input, select, textarea, fieldset) {
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.kb-dialog textarea { resize: vertical; }
+.kb-dialog fieldset { margin: 6px 0 10px; }
+.kb-dialog legend { padding: 0 6px; font-size: 13px; color: var(--soft); }
+.kb-item { display: grid; grid-template-columns: 1fr 78px 122px 1.5fr auto; gap: 6px; margin-bottom: 8px; }
+.kb-item button { color: var(--red); background: var(--blush); }
+.kb-preview { background: var(--canvas); border-radius: 14px; padding: 14px; margin: 12px 0; }
+.kb-text { white-space: pre-wrap; margin: 8px 0; }
+.kb-strip { margin: 6px 0; align-items: stretch; }
+.kb-strip span { flex: 1; text-align: center; border: 1px solid; border-radius: 8px; padding: 6px 3px; }
+.kb-style-0 { color: var(--soft); }
+.kb-style-1 { color: var(--brand); }
+.kb-style-3 { background: white; color: #b62440; border-color: transparent !important; }
+.kb-style-4 { background: var(--solid); color: white; border-color: transparent !important; }
+.kb-details { margin-top: 12px; }
+.kb-status { flex: 1; }
+@media (max-width: 660px) {
+  .kb-dialog { padding: 12px; }
+  .kb-item { grid-template-columns: 1fr auto; }
+  .kb-item button { grid-column: 2; justify-self: end; }
+  .kb-bar { flex-wrap: wrap; }
+  .kb-status { flex-basis: 100%; }
+}

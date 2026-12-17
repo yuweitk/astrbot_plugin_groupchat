@@ -1,0 +1,22 @@
+.materials-open, .materials-dialog button { padding: 6px 10px; background: var(--canvas); border-radius: 8px; }
+.materials-open { color: var(--brand); }
+.materials-dialog {
+  width: min(720px, 94vw); max-height: 90dvh; padding: 18px; border: 1px solid var(--line);
+  background: var(--paper); color: var(--ink); border-radius: 18px; box-shadow: var(--shadow);
+}
+.materials-dialog::backdrop { background: #0e193861; }
+.materials-dialog[open], .materials-dialog fieldset, .materials-grid article { display: grid; gap: 10px; min-width: 0; }
+.materials-dialog fieldset { border: 0; margin: 0; padding: 0; }
+.materials-dialog p, .materials-dialog small, .materials-bar span { color: var(--soft); font-size: 13px; }
+.materials-dialog [role=status] { color: var(--brand); }
+.materials-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.materials-bar strong { margin-right: auto; overflow-wrap: anywhere; font-size: 16px; }
+.materials-dialog .materials-primary { background: var(--solid); color: white; }
+.materials-dialog .materials-danger { background: var(--blush); color: var(--red); }
+.materials-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr)); gap: 10px;
+  overflow: auto; max-height: 52dvh; overscroll-behavior: contain;
+}
+.materials-grid article { align-content: start; padding: 9px; border: 1px solid var(--line); border-radius: 12px; gap: 6px; }
+.materials-grid img { width: 100%; height: 112px; object-fit: contain; background: var(--canvas); border-radius: 8px; }
+.materials-grid strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

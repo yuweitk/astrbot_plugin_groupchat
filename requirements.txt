@@ -1,0 +1,3 @@
+# AstrBot provides Quart and the QQ official adapter.
+Pillow
+aiohttp

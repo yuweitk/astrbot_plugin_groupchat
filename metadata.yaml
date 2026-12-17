@@ -1,0 +1,12 @@
+name: astrbot_plugin_groupchat
+display_name: 群聊控制台
+desc: 多机器人群聊与私聊，支持机器人回复、富媒体消息、成员资料与权限提示。
+version: v0.9.1
+author: yuweitk
+repo: https://github.com/yuweitk/astrbot_plugin_groupchat
+astrbot_version: ">=4.16,<5"
+views:
+  - name: groupchat
+    target: plugin_page
+    title: 群聊控制台
+    description: 查看群聊与私聊，按机器人筛选未读与回复，发送图文。
