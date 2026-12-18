@@ -517,23 +517,52 @@ class Journal:
 
     def chats(self, kind: str, bot: str, limit: int) -> list[dict]:
         with self.connection() as db:
+            # wb_preferences 由 workbench 按需创建；列也可能尚未迁移。
+            # 这里按实际表结构拼表达式，避免在未启用工作台时直接报错。
+            has_prefs = bool(
+                db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='wb_preferences'"
+                ).fetchone()
+            )
+            cols = (
+                {row[1] for row in db.execute("PRAGMA table_info(wb_preferences)")}
+                if has_prefs
+                else set()
+            )
+            takeover = (
+                "coalesce(w.takeover,0) AS takeover"
+                if "takeover" in cols
+                else "0 AS takeover"
+            )
+            until = (
+                "coalesce(w.until_ts,0) AS takeover_until"
+                if "until_ts" in cols
+                else "0 AS takeover_until"
+            )
+            pinned = (
+                "coalesce(w.pinned,0) AS pinned" if "pinned" in cols else "0 AS pinned"
+            )
+            note = "coalesce(w.note,'') AS note" if "note" in cols else "'' AS note"
+            prefs_join = (
+                "LEFT JOIN wb_preferences w USING(bot,kind,chat)" if has_prefs else ""
+            )
             return [
                 dict(r)
                 for r in db.execute(
-                    """WITH grouped AS (
+                    f"""WITH grouped AS (
                 SELECT bot,kind,chat,max(seq) latest, max(CASE WHEN title<>'' AND (kind<>'private' OR (trim(title)<>'' AND lower(trim(title)) NOT IN (lower(chat),'unknown','null','none'))) THEN seq END) named,
                     max(CASE WHEN reply_to_me THEN seq END) replied,
                     count(*) msg_count, sum(unread) unread, sum(unread*reply_to_me) replies,
                     max(ref_id<>'') has_ref FROM messages
                 WHERE (?='all' OR kind=?) AND (?='' OR bot=?) GROUP BY bot,kind,chat
-                ), ranked AS (SELECT grouped.*, coalesce(w.pinned,0) pinned,coalesce(w.note,'') note,coalesce(w.until_ts,0) takeover_until FROM grouped LEFT JOIN wb_preferences w USING(bot,kind,chat) ORDER BY pinned DESC,latest DESC LIMIT ?)
+                ), ranked AS (SELECT grouped.*, {pinned},{note},{until},{takeover} FROM grouped {prefs_join} ORDER BY pinned DESC,latest DESC LIMIT ?)
                 SELECT m.bot,m.chat openid,m.kind,coalesce(n.title,'') name,m.ts last_ts,
                     m.self AS last_self,
                     EXISTS(SELECT 1 FROM rich_parts WHERE seq=m.seq) AS has_parts,
                     EXISTS(SELECT 1 FROM rich_parts WHERE seq=r.seq) AS reply_has_parts,
                     m.name last_name,substr(coalesce(nullif(m.text,''),CASE WHEN m.image THEN '[图片]' ELSE '[消息]' END),1,120) last_text,
                     CASE WHEN r.seq IS NULL THEN '' ELSE substr(coalesce(nullif(r.text,''),'[回复]'),1,120) END last_reply,
-                    g.pinned,g.note,g.takeover_until,g.unread,g.replies,g.has_ref,g.msg_count FROM ranked g
+                    g.pinned,g.note,g.takeover_until,g.takeover,g.unread,g.replies,g.has_ref,g.msg_count FROM ranked g
                 JOIN messages m ON m.seq=g.latest LEFT JOIN messages n ON n.seq=g.named
                 LEFT JOIN messages r ON r.seq=g.replied ORDER BY g.pinned DESC,g.latest DESC""",
                     (kind, kind, bot, bot, limit),

@@ -1,0 +1,23 @@
+{
+  "enabled": {
+    "type": "bool",
+    "description": "启用人工接管功能（总开关；关闭后所有会话的接管都不生效，全部恢复默认 AI 回复）",
+    "default": true
+  },
+  "auto_takeover_on_manual": {
+    "type": "bool",
+    "description": "在控制台手动发消息后自动接管该会话（免去每次点开关）",
+    "default": true
+  },
+  "silent_scope": {
+    "type": "string",
+    "description": "接管范围：whole=整个会话 AI 完全沉默；sender=仅不回复触发消息的发送者",
+    "default": "whole",
+    "options": ["whole", "sender"]
+  },
+  "persist": {
+    "type": "bool",
+    "description": "接管状态持久化（插件重载、AstrBot 重启后仍保持）",
+    "default": true
+  }
+}

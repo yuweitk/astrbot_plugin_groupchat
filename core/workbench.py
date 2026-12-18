@@ -23,6 +23,7 @@ _DEFAULT_REPLIES = [
     "方便补充一下具体情况吗？",
 ]
 _KEYS = {"bot", "kind", "chat"}
+_KEYS_ORDER = ("bot", "kind", "chat")
 
 
 def _scope(params: dict) -> store.Scope:
@@ -72,16 +73,29 @@ def _event_scope(event: AstrMessageEvent) -> store.Scope | None:
 
 
 def _deadline(log: store.Journal, scope: store.Scope) -> int:
+    """返回该会话的人工接管截止时间；0 表示未接管。
+
+    接管是「每个会话各自一个开关」：takeover=1 表示该会话常驻人工接管，
+    返回极大值表示永不过期；until_ts 仍支持可选的定时接管。
+    """
     with log.connection() as db:
         # A never-opened workbench needs no migration on incoming messages.
         if not db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='wb_preferences'"
         ).fetchone():
             return 0
+        columns = {row[1] for row in db.execute("PRAGMA table_info(wb_preferences)")}
+        has_flag = "takeover" in columns
         row = db.execute(
-            f"SELECT until_ts FROM wb_preferences WHERE {store.MATCH}", scope
+            f"SELECT until_ts{', takeover' if has_flag else ''} "
+            f"FROM wb_preferences WHERE {store.MATCH}",
+            scope,
         ).fetchone()
-        return row[0] if row else 0
+        if not row:
+            return 0
+        if has_flag and row["takeover"]:
+            return 2**62  # 本会话常驻接管：永不过期
+        return row["until_ts"]
 
 
 def _schema(db: sqlite3.Connection) -> None:
@@ -96,6 +110,13 @@ def _schema(db: sqlite3.Connection) -> None:
         CREATE TRIGGER IF NOT EXISTS wb_unfavorite_recalled AFTER INSERT ON recalled
         BEGIN DELETE FROM wb_favorites WHERE seq=NEW.seq; END;
     """)
+    # takeover: 1=常驻人工接管（不过期），0=未接管。
+    # 与 until_ts 并存：until_ts 仍用于「定时接管」这种可选模式。
+    columns = {row[1] for row in db.execute("PRAGMA table_info(wb_preferences)")}
+    if "takeover" not in columns:
+        db.execute(
+            "ALTER TABLE wb_preferences ADD COLUMN takeover INTEGER NOT NULL DEFAULT 0"
+        )
 
 
 def _text(value: object, limit: int) -> bool:
@@ -127,6 +148,16 @@ def _change(db: sqlite3.Connection, scope: store.Scope, patch: dict, now: int) -
     if len(patch) != 1:
         raise ValueError("每次只更新一项会话偏好")
     key, value = next(iter(patch.items()))
+    if key == "takeover" and type(value) is bool:
+        # 常驻接管开关：开=一直生效，关=恢复 AI。同时清掉定时接管，
+        # 避免「关了开关但定时还没到期」导致行为难以理解。
+        db.execute(
+            f"""INSERT INTO wb_preferences(bot,kind,chat,takeover,until_ts)
+            VALUES(?,?,?,?,0) ON CONFLICT(bot,kind,chat)
+            DO UPDATE SET takeover=excluded.takeover, until_ts=0""",
+            (*scope, 1 if value else 0),
+        )
+        return
     if key == "takeover_minutes" and type(value) is int and 0 <= value <= 1440:
         column, value = "until_ts", now + 60 * value if value else 0
     elif key == "pinned" and type(value) is bool:
@@ -189,6 +220,9 @@ def _workbench(log: store.Journal, params: dict, write: bool) -> dict:
             "kind": scope[1],
             "chat": scope[2],
             "now": now,
+            # 每个会话独立的接管开关；takeover 为常驻标记，
+            # takeover_until 为定时接管的截止时间。
+            "takeover": bool(prefs and prefs["takeover"]) if prefs else False,
             "takeover_until": prefs["until_ts"]
             if prefs and prefs["until_ts"] > now
             else 0,
@@ -234,8 +268,16 @@ class WorkbenchMixin:
         return await _api(self.log, True)
 
     async def suppress_ai(self, event: AstrMessageEvent) -> bool:
-        """Call from a normal message hook. Leave commands and plugin replies alone."""
+        """Call from a normal message hook. Leave commands and plugin replies alone.
+
+        两级控制：
+        1. 全局总开关 ``enabled``：关闭时任何会话都不接管，全部恢复 AI
+        2. 会话级开关 ``takeover``：每个群聊/私聊各自独立
+        """
         try:
+            config = getattr(self, "config", None) or {}
+            if isinstance(config, dict) and config.get("enabled") is False:
+                return False
             scope = _event_scope(event)
             if not scope:
                 return False
@@ -247,3 +289,33 @@ class WorkbenchMixin:
             return True
         except (AttributeError, TypeError, ValueError, sqlite3.Error):
             return False
+
+    async def _auto_takeover(self, scope: store.Scope) -> None:
+        """手动发送成功后把该会话切到人工接管。
+
+        只在 ``auto_takeover_on_manual`` 开启时生效，失败静默——
+        接管只是体验优化，不能因为它影响消息发送结果。
+        """
+        config = getattr(self, "config", None) or {}
+        if not isinstance(config, dict) or config.get("auto_takeover_on_manual") is False:
+            return
+        try:
+            await asyncio.to_thread(_set_takeover, self.log, scope)
+        except (ValueError, sqlite3.Error, OSError):
+            pass
+
+
+def _set_takeover(log: store.Journal, scope: store.Scope, on: bool = True) -> None:
+    """直接写接管标记，不要求会话已有本地记录。
+
+    手动发送的那一刻记录可能还在待写队列里，所以这里不走 ``_workbench``
+    的「当前会话没有本地记录」校验。
+    """
+    with log.connection() as db:
+        _schema(db)
+        db.execute(
+            """INSERT INTO wb_preferences(bot,kind,chat,takeover,until_ts)
+            VALUES(?,?,?,?,0) ON CONFLICT(bot,kind,chat)
+            DO UPDATE SET takeover=excluded.takeover, until_ts=0""",
+            (*scope, 1 if on else 0),
+        )

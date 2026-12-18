@@ -139,7 +139,7 @@ function renderList() {
     const meta = node('span', 'ci-meta');
     meta.append(node('span', 'tag', typeName(c)), node('span', '', botName(c)));
     if(c.pinned)meta.append(node('span','tag','置顶'));
-    if(c.takeover_until>Date.now()/1000)meta.append(node('span','tag','人工'));
+    if(c.takeover||c.takeover_until>Date.now()/1000)meta.append(node('span','tag','人工'));
     const bottom = node('span', 'ci-bottom');
     bottom.append(node('span', 'ci-preview', (repliesOnly ? c.last_reply : c.last_text) || '（无文字）'));
     if (c.replies) bottom.append(node('span', 'reply-badge', `${c.replies} 回复`));

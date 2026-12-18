@@ -29,6 +29,7 @@ from .web_api import PLUGIN_NAME, WebApiMixin
 class GroupChatPlugin(WebApiMixin, Star):
     def __init__(self, context: Context, config=None):
         super().__init__(context)
+        self.config = config if isinstance(config, dict) else {}
         self.log = store.Journal(StarTools.get_data_dir(PLUGIN_NAME))
         self.pending = Pending(self.log)
         self._writer = asyncio.Lock()

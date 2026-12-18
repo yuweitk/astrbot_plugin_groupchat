@@ -568,6 +568,9 @@ class WebApiMixin(
                 image=any(i["type"] == "image" for i in items),
                 quote_id=ref_id,
             )
+            # 手动发送成功后，按配置自动把该会话切到人工接管，
+            # 避免「我回了一句，AI 又接着插话」。
+            await self._auto_takeover(scope)
         except Exception:
             logger.exception("[群聊控制台] 发送成功但记录失败")
             detail = "已发送，写入历史失败，请勿重发"
