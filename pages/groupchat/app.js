@@ -306,6 +306,53 @@ function renderHeader() {
   $('head-name').title = title(chat);
   $('head-meta').textContent = `${typeName(chat)} · ${botName(chat)}`;
   $('head-meta').title = `${$('head-meta').textContent} · ${rows.length} 条记录`;
+  syncTakeoverButton();
+}
+
+// 会话头部的接管开关：始终可见，一键切换，不依赖「更多」折叠区。
+function syncTakeoverButton() {
+  const btn = $('btn-takeover');
+  if (!btn) return;
+  const on = !!current?.takeover;
+  btn.setAttribute('aria-pressed', String(on));
+  btn.textContent = on ? '人工接管中' : '人工接管';
+  btn.classList.toggle('on', on);
+  btn.disabled = !current;
+}
+
+async function loadTakeoverState() {
+  if (!current) return;
+  const { chat } = current;
+  try {
+    const r = await request('workbench', target(chat));
+    const data = r?.data ?? r;
+    if (current?.chat !== chat) return;
+    current.takeover = !!data?.takeover;
+    current.takeoverUntil = Number(data?.takeover_until || 0);
+    syncTakeoverButton();
+  } catch {
+    // 工作台不可用时不显示状态，但不影响聊天本身
+  }
+}
+
+async function toggleTakeover() {
+  if (!current) return;
+  const { chat } = current;
+  const next = !current.takeover;
+  const btn = $('btn-takeover');
+  btn.disabled = true;
+  try {
+    const r = await request('preferences', { ...target(chat), takeover: next }, true);
+    if (r?.success === false) throw new Error(r.error || '切换失败');
+    if (current?.chat === chat) {
+      current.takeover = next;
+      syncTakeoverButton();
+    }
+    loadChats();
+  } catch (e) {
+    btn.disabled = false;
+    alert(failureText('切换人工接管', e));
+  }
 }
 
 // 每次打开均创建新视图，连 A → B → A 的旧请求也不能更新新视图。
@@ -331,13 +378,14 @@ function openChat(chat) {
     const key = keyOf(chat);
     if (!drafts.has(key)) drafts.set(key, { text: '', markdown: true, revision: 0, mentions: new Map(), recalled: new Map(), recalling: new Set(), card: {}, keyboard: '', kind: chat.kind });
     const draft = drafts.get(key);
-    current = { chat, key, draft, replies: repliesOnly, rows: [], version: 0, readSeq: -1, pinned: true };
+    current = { chat, key, draft, replies: repliesOnly, rows: [], version: 0, readSeq: -1, pinned: true, takeover: false, takeoverUntil: 0 };
     $('reply-info').hidden = !repliesOnly;
     renderHeader();
     restoreFields(draft);
     renderComposer();
     area.append(node('p', 'hint', '正在加载消息…'));
     loadHistory(current);
+    loadTakeoverState();
   }
   renderList();
 }
@@ -1261,6 +1309,7 @@ $('replies').onclick = () => setReplies(!repliesOnly);
 $('full').onclick = () => setReplies(false);
 $('back').onclick = () => openChat(null);
 $('btn-history').onclick = () => loadHistory(current);
+$('btn-takeover').onclick = () => toggleTakeover();
 
 function poll() {
   if (!connected || document.hidden) return;

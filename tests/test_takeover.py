@@ -23,7 +23,13 @@ def write(log, scope, patch):
 
 
 def read(log, scope):
+    """读取会话偏好；接管开关对无记录会话也可读，其余情况仍会抛错。"""
     return _workbench(log, dict(zip(("bot", "kind", "chat"), scope)), False)
+
+
+def seed_all(log, *scopes):
+    for scope in scopes:
+        seed(log, scope)
 
 
 def seed(log, scope):
@@ -166,3 +172,22 @@ def test_auto_takeover_can_be_disabled(log):
     plugin = FakePlugin(log, {"enabled": True, "auto_takeover_on_manual": False})
     asyncio.run(plugin._auto_takeover(GROUP))
     assert read(log, GROUP)["takeover"] is False
+
+
+def test_takeover_works_without_any_message(log):
+    """会话还没有任何消息记录时，接管开关也必须能读写。"""
+    scope = ("botA", "group", "NEW")
+    write(log, scope, {"takeover": True})
+    assert read(log, scope)["takeover"] is True
+    assert _deadline(log, scope) > 0
+
+    write(log, scope, {"takeover": False})
+    assert read(log, scope)["takeover"] is False
+    assert _deadline(log, scope) == 0
+
+
+def test_other_prefs_still_need_messages(log):
+    """除接管外的偏好仍要求会话有本地记录，避免误建空会话。"""
+    scope = ("botA", "group", "EMPTY")
+    with pytest.raises(ValueError):
+        write(log, scope, {"pinned": True})

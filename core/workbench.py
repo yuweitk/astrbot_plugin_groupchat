@@ -198,9 +198,17 @@ def _workbench(log: store.Journal, params: dict, write: bool) -> dict:
                 scope[:2],
             )
             return {"bot": scope[0], "kind": scope[1], "pins": [r[0] for r in rows]}
-        if not db.execute(
-            f"SELECT 1 FROM messages WHERE {store.MATCH} LIMIT 1", scope
-        ).fetchone():
+        # 接管开关是纯偏好设置：即使会话还没有任何本地记录也应可读可写。
+        # 其余偏好（置顶、备注、收藏）仍要求会话存在。
+        patch_keys = {k for k in params if k not in _KEYS}
+        # 只读请求、或只改接管开关时，不要求会话已有消息记录。
+        takeover_only = patch_keys == {"takeover"} or (not write and not patch_keys)
+        has_messages = bool(
+            db.execute(
+                f"SELECT 1 FROM messages WHERE {store.MATCH} LIMIT 1", scope
+            ).fetchone()
+        )
+        if not takeover_only and not has_messages:
             raise ValueError("当前会话没有本地记录")
         now = int(time.time())
         if write:
@@ -222,7 +230,7 @@ def _workbench(log: store.Journal, params: dict, write: bool) -> dict:
             "now": now,
             # 每个会话独立的接管开关；takeover 为常驻标记，
             # takeover_until 为定时接管的截止时间。
-            "takeover": bool(prefs and prefs["takeover"]) if prefs else False,
+            "takeover": bool(prefs["takeover"]) if prefs and "takeover" in prefs.keys() else False,
             "takeover_until": prefs["until_ts"]
             if prefs and prefs["until_ts"] > now
             else 0,
