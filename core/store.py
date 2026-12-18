@@ -19,7 +19,11 @@ MATCH = "bot=? AND kind=? AND chat=?"
 
 
 class Journal:
-    def __init__(self, directory: Path, legacy: Path = LEGACY):
+    def __init__(self, directory: Path, legacy: Path | None = None):
+        # Resolve the bundled legacy file at call time, not at import time, so
+        # tests can point store.LEGACY elsewhere without touching real history.
+        if legacy is None:
+            legacy = LEGACY
         directory.mkdir(parents=True, exist_ok=True)
         self.path = directory / "messages.sqlite3"
         self.path.touch(mode=0o600, exist_ok=True)

@@ -102,6 +102,9 @@ def test_expired_queue_and_media(tmp_path):
 
 def test_restart_from_plugin_storage_only(tmp_path, monkeypatch):
     monkeypatch.setattr(StarTools, "get_data_dir", lambda name: tmp_path)
+    # Isolate from the bundled data/messages.json: the plugin builds its own
+    # Journal from the patched data dir, and would otherwise import real rows.
+    monkeypatch.setattr(store, "LEGACY", tmp_path / "no-legacy-file")
     log = journal(tmp_path)
     q = Pending(log)
     for bot in ("A", "B"):
