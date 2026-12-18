@@ -15,7 +15,7 @@ from .store import IDLE_SECONDS, Journal, Scope
 MAX_QUEUE_BYTES = 128 * 1024 * 1024
 MAX_QUEUE_ROWS = 5000
 FIELDS = frozenset(
-    "source title msg_id ref_id sender name text image quote_id quote_text reply_to_me ts private_peer".split()
+    "source title msg_id ref_id sender name text image quote_id quote_text reply_to_me ts private_peer role".split()
 )
 
 

@@ -93,7 +93,7 @@ def test_capacity_and_eviction(tmp_path):
     log.append(scope, source="incoming", text="first")
     with log.connection() as db:
         db.execute("""WITH RECURSIVE nums(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM nums WHERE n<100000)
-            INSERT INTO messages SELECT n,bot,kind,chat,title,msg_id,ref_id,sender,name,text,image,self,ts,source,quote_id,quote_text,reply_to_me,unread
+            INSERT INTO messages SELECT n,bot,kind,chat,title,msg_id,ref_id,sender,name,text,image,self,ts,source,quote_id,quote_text,reply_to_me,unread,role
             FROM messages CROSS JOIN nums WHERE seq=1""")
     log.append(scope, source="incoming", text="last")
     with log.connection() as db:

@@ -73,6 +73,7 @@ const target = c => ({ bot: c.bot, kind: c.kind, chat: c.openid });
 const title = c => c.name && c.name !== c.openid ? c.name : `${c.kind === 'private' ? '用户' : '群聊'} · ${c.openid.slice(-6)}`;
 const botName = c => c.bot_name || bots.get(c.bot) || c.bot || '未知机器人';
 const typeName = c => c.kind === 'group' ? '群聊' : '私聊';
+const roles = { owner: '群主', admin: '管理员' };
 const sum = (rows, field) => rows.reduce((total, row) => total + (row[field] || 0), 0);
 
 function renderBots() {
@@ -811,6 +812,8 @@ function messageRow(view, m, row) {
   row.classList.toggle('self', mine);
   const [head, bubble] = row.children;
   head.replaceChildren(authorAvatar(view, m, author, mine), node('strong', '', author), node('time', '', time(m.ts)));
+  // 只展示从 QQ 成员列表核实过的身份，未知就不显示，避免猜测。
+  if (!mine && roles[m.role]) head.append(node('span', `role-badge ${m.role}`, roles[m.role]));
   if (m.reply_to_me) head.append(node('span', 'reply-badge', '回复我'));
   if (m.unread && m.seq > view.readSeq) head.append(node('span', 'new', '未读'));
   const content = JSON.stringify([m.recalled, m.quote_seq, view.sequences.has(m.quote_seq), m.parts?.length ? m.parts : [m.text, m.image], m.quote_text, !!m.quote_id]);
@@ -1318,7 +1321,7 @@ function poll() {
 }
 function showVersion() {
   $('sync').textContent = backendVersion ? `v${backendVersion} · 自动同步` : '自动同步';
-  if (backendVersion && backendVersion !== '0.9.6') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
+  if (backendVersion && backendVersion !== '0.9.8') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
 }
 async function refresh() {
   if (!connected) {

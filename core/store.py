@@ -36,7 +36,8 @@ class Journal:
                     sender TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL,
                     image INTEGER NOT NULL, self INTEGER NOT NULL, ts INTEGER NOT NULL,
                     source TEXT NOT NULL, quote_id TEXT NOT NULL, quote_text TEXT NOT NULL,
-                    reply_to_me INTEGER NOT NULL, unread INTEGER NOT NULL
+                    reply_to_me INTEGER NOT NULL, unread INTEGER NOT NULL,
+                    role TEXT NOT NULL DEFAULT ''
                 );
                 CREATE INDEX IF NOT EXISTS scope_seq ON messages(bot,kind,chat,seq);
                 CREATE UNIQUE INDEX IF NOT EXISTS scope_msg ON messages(bot,kind,chat,msg_id) WHERE msg_id<>'';
@@ -60,6 +61,13 @@ class Journal:
                 CREATE TABLE IF NOT EXISTS delivered(uid TEXT PRIMARY KEY,seq INTEGER UNIQUE REFERENCES messages(seq) ON DELETE CASCADE);
                 CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY);
             """)
+            # role: 群内身份（owner/admin/member）。旧库自动补列，历史消息无法回溯，
+            # 保持空字符串表示未知。补列必须在旧库导入前完成，否则 _insert 会缺列。
+            columns = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
+            if "role" not in columns:
+                db.execute(
+                    "ALTER TABLE messages ADD COLUMN role TEXT NOT NULL DEFAULT ''"
+                )
             if legacy.is_file():
                 db.execute("BEGIN IMMEDIATE")
                 if db.execute(
@@ -100,7 +108,9 @@ class Journal:
             db.execute(
                 "INSERT OR IGNORE INTO retention_policy SELECT 1,coalesce(max(seq),0) FROM messages"
             )
-            db.execute("CREATE INDEX IF NOT EXISTS message_age ON messages(ts)")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS message_age ON messages(ts)"
+            )
 
     def expire_idle(self, now: int | None = None) -> int:
         """Expire only eligible rows in idle scopes. Recent auto sends get their own full 72 h."""
@@ -218,13 +228,14 @@ class Journal:
         reply_to_me=False,
         ts=None,
         unread=True,
+        role="",
     ) -> bool:
         mine = source != "incoming"
         return bool(
             db.execute(
                 """INSERT INTO messages
-            (bot,kind,chat,title,msg_id,ref_id,sender,name,text,image,self,ts,source,quote_id,quote_text,reply_to_me,unread)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
+            (bot,kind,chat,title,msg_id,ref_id,sender,name,text,image,self,ts,source,quote_id,quote_text,reply_to_me,unread,role)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
                 (
                     *scope,
                     title[:150],
@@ -241,6 +252,7 @@ class Journal:
                     quote_text[:320],
                     bool(reply_to_me and not mine),
                     bool(unread and not mine),
+                    str(role or "")[:16],
                 ),
             ).rowcount
         )
@@ -440,6 +452,26 @@ class Journal:
             db.execute(
                 "DELETE FROM media_jobs WHERE seq=? AND idx=? AND attempts=?", key
             )
+
+    def set_roles(self, scope: Scope, roles: dict[str, str]) -> int:
+        """回填已核实的群内身份。只接受 owner/admin/member，其余一律忽略。"""
+        valid = {
+            member: role
+            for member, role in roles.items()
+            if role in ("owner", "admin", "member") and isinstance(member, str) and member
+        }
+        if not valid:
+            return 0
+        changed = 0
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for member, role in valid.items():
+                changed += db.execute(
+                    f"""UPDATE messages SET role=? WHERE {MATCH} AND sender=?
+                    AND self=0 AND role<>?""",
+                    (*scope, member, role),
+                ).rowcount
+            return changed
 
     def mention_names(self, scope: Scope, peers: list[str]) -> dict:
         with self.connection() as db:

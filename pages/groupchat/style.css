@@ -40,7 +40,7 @@ h2 { font-size: 17px; }
 .logo { width: 34px; height: 34px; border-radius: 11px; margin-right: 3px; background: linear-gradient(135deg, #5383ff, #354dc4); }
 .logo svg { height: 22px; width: 22px; }
 header .busy, #btn-refresh, #btn-history, time, #btn-send, #full { margin-left: auto; }
-.count, .reply-badge, #reply-count, .new, .tag { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 6px; border-radius: 6px; }
+.count, .reply-badge, #reply-count, .new, .tag, .role-badge { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 6px; border-radius: 6px; }
 .count { background: #d93859; color: white; border-radius: 12px; }
 .filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 0 16px 12px; border-bottom: 1px solid var(--line); }
 .field { border: 1px solid var(--line); padding: 0 11px; height: 40px; border-radius: 11px; color: var(--soft); }
@@ -101,6 +101,9 @@ footer { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); justify-co
 .mr-head { max-width: 100%; gap: 7px; }
 .mr-head strong { font-weight: 500; }
 .new { color: var(--brand); background: var(--tint); }
+.role-badge { color: var(--soft); background: var(--canvas); border: 1px solid var(--line); }
+.role-badge.owner { color: var(--red); background: var(--blush); border-color: transparent; }
+.role-badge.admin { color: var(--brand); background: var(--tint); border-color: transparent; }
 .bubble { display: block; max-width: min(82%, 760px); padding: 11px 15px; font-size: 15px; line-height: 1.65; text-align: left; background: var(--paper); border-radius: 4px 16px 16px; box-shadow: var(--shadow); overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 .self .bubble { background: var(--solid); color: white; border-radius: 16px 4px 16px 16px; }
 .picked .bubble, .bubble.quotable:hover { outline: 2px solid var(--ring); outline-offset: 2px; }

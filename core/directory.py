@@ -72,13 +72,16 @@ def _local(
         rows = db.execute(
             f"""WITH speakers AS (
             SELECT sender, count(*) AS count, max(seq) AS latest,
-                max(CASE WHEN trim(name)<>'' AND name<>sender THEN seq END) AS named
+                max(CASE WHEN trim(name)<>'' AND name<>sender THEN seq END) AS named,
+                max(CASE WHEN role<>'' THEN seq END) AS roled
             FROM messages WHERE {store.MATCH} AND self=0 AND trim(sender)<>''
             GROUP BY sender HAVING (?=0 OR max(seq)<?) ORDER BY latest DESC LIMIT ?)
             SELECT s.sender AS member_openid, coalesce(n.name,'') AS username,
+                   coalesce(r.role,'') AS member_role,
                    s.count, m.ts AS last_ts, s.latest
             FROM speakers s JOIN messages m ON m.seq=s.latest
-            LEFT JOIN messages n ON n.seq=s.named ORDER BY s.latest DESC""",
+            LEFT JOIN messages n ON n.seq=s.named
+            LEFT JOIN messages r ON r.seq=s.roled ORDER BY s.latest DESC""",
             (*scope, int(cursor or 0), int(cursor or 0), _PAGE + 1),
         ).fetchall()
         more = str(rows[_PAGE - 1]["latest"]) if len(rows) > _PAGE else ""
@@ -457,17 +460,21 @@ class DirectoryMixin:
     log: store.Journal
     context: Any
 
-    def _remember_members(self, scope: store.Scope, items: list[dict]) -> None:
+    def _remember_members(self, scope: store.Scope, items: list[dict]) -> dict:
         # Only successful member list/detail calls can populate this per-plugin cache.
         if not hasattr(self, "_directory_verified"):
             self._directory_verified = OrderedDict()
         cache = self._directory_verified
+        roles = {}
         for row in items:
             key = (*scope, row["member_openid"])
             cache[key] = (time.monotonic() + 300, row.get("username") or key[-1])
             cache.move_to_end(key)
             if len(cache) > 2048:
                 cache.popitem(last=False)
+            if row.get("member_role") in ("owner", "admin", "member"):
+                roles[row["member_openid"]] = row["member_role"]
+        return roles
 
     async def directory_mention_names(
         self, scope: store.Scope, peers: list[str]
@@ -813,7 +820,9 @@ class DirectoryMixin:
             if result["status"] == "ok" and tab in ("requests", "members", "mutes"):
                 self._bind_targets(platform, scope, tab, cursor, result["items"])
             if result["status"] == "ok" and tab in ("members", "member"):
-                self._remember_members(scope, result["items"])
+                roles = self._remember_members(scope, result["items"])
+                if roles:
+                    await asyncio.to_thread(self.log.set_roles, scope, roles)
             if tab == "contact" and result["status"] != "ok":
                 result["items"] = [local]
                 result["message"] += " 以下仅显示当前私聊的本地记录。"
