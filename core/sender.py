@@ -11,6 +11,7 @@ from contextvars import ContextVar
 from typing import Any
 from urllib.parse import quote
 
+from . import silk
 from .parsers import receipt
 
 console_task = ContextVar("groupchat_console_task", default=None)
@@ -60,6 +61,7 @@ ERROR_HINTS = {
     "304023": "主动消息额度已用尽",
     "40034024": "消息标识无效或越权",
     "40034027": "该事件不支持回复消息",
+    "40093013": "语音时长超出限制，请缩短后再试",
     "40054005": "消息被 QQ 去重，请先核对历史记录",
     "11293": "内容含敏感信息",
 }
@@ -284,6 +286,22 @@ async def send(
     elif image_data or image_url:
         if media_type not in FILE_TYPES or len(image_data or b"") > CHUNK_THRESHOLD:
             return {"ok": False, "detail": "请选择 5 MiB 以内的图片、视频、语音或文件"}
+        if media_type == "audio" and image_data and not silk.is_silk(image_data):
+            # 参考伊蕾娜框架：MP3 / WAV / 其他音频统一转为 Tencent SILK 后再按语音上传。
+            converted = await silk.convert_to_silk(image_data)
+            if not isinstance(converted, bytes):
+                return {
+                    "ok": False,
+                    "detail": "语音转换失败，请确认音频格式或稍后再试",
+                }
+            if len(converted) > CHUNK_THRESHOLD:
+                return {
+                    "ok": False,
+                    "detail": "语音转换后超过 5 MiB，请缩短后再试",
+                }
+            image_data = converted
+            if file_name:
+                file_name = re.sub(r"\.[^.]+$", "", file_name) + ".silk"
         data = {"srv_send_msg": False, "file_type": FILE_TYPES[media_type]}
         if image_data:
             data["file_data"] = base64.b64encode(image_data).decode("ascii")

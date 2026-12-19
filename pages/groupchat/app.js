@@ -30,6 +30,9 @@ async function request(path, params, post = false) {
     if (['media', 'media_data'].includes(path) && typeof result === 'string' && result.startsWith('data:')) {
       return { success: true, data: result };
     }
+    if (path === 'media_chunk' && result && typeof result.base64 === 'string') {
+      return { success: true, data: result };
+    }
     if (path === 'stats' && result.by_kind) return {success:true,data:result};
     if (path === 'runtime' && typeof result.version === 'string' && !result.data) {
       return { success: true, data: result };
@@ -398,7 +401,7 @@ const avatarHosts = ['qlogo.cn', '*.qlogo.cn', 'qpic.cn', '*.qpic.cn'];
 const sources = hosts => hosts.map(host => `https://${host}`).join(' ');
 const policy = document.createElement('meta');
 policy.httpEquiv = 'Content-Security-Policy';
-policy.content = `img-src data: 'self' https://*.myqcloud.com ${sources([...mediaHosts, ...avatarHosts])}; media-src data: 'self' ${sources(mediaHosts)}`;
+policy.content = `img-src data: 'self' https://*.myqcloud.com ${sources([...mediaHosts, ...avatarHosts])}; media-src data: blob: 'self' ${sources(mediaHosts)}`;
 document.head.append(policy);
 function qqMedia(value, hosts = mediaHosts) {
   if (typeof value !== 'string' || value.length > 8192 || /[\s\x00-\x1f\x7f\\#]/.test(value)) return '';
@@ -487,6 +490,29 @@ function mediaUrl(view, seq, index, part) {
   return `/api/v1/plugins/extensions/astrbot_plugin_groupchat/media?${query}`;
 }
 
+// 通过 bridge 分片拉取媒体并拼成 Blob，避免 iframe 直链鉴权和单次超大 base64 的问题。
+async function fetchMediaBlob(view, seq, index, part) {
+  const CHUNK = 512 * 1024;
+  const pieces = [];
+  let offset = 0;
+  let mime = 'application/octet-stream';
+  for (let guard = 0; guard < 4096; guard++) {
+    const params = { ...target(view.chat), seq, index, offset, length: CHUNK };
+    if (part.archive) params.archive = '1';
+    const { data } = await request('media_chunk', params);
+    if (!data || typeof data.base64 !== 'string') throw new Error('媒体分片为空');
+    if (data.mime) mime = String(data.mime);
+    const binary = atob(data.base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    if (bytes.length) pieces.push(bytes);
+    offset += bytes.length;
+    if (data.eof || !bytes.length) break;
+    if (Number.isFinite(Number(data.total)) && offset >= Number(data.total)) break;
+  }
+  return new Blob(pieces, { type: mime });
+}
+
 function mediaPart(view, seq, part, index) {
   const { type } = part;
   const label = mediaNames.get(type);
@@ -559,14 +585,54 @@ function mediaPart(view, seq, part, index) {
         player.controls = true;
         player.playsInline = true;
         player.preload = 'metadata';
-        player.onerror = () => {
+        let fellBack = false;
+        const showFailed = () => {
           if (!valid()) return;
+          if (part.media === true) {
+            const link = node('button', 'media-action', `下载${label}`);
+            link.onclick = async () => {
+              link.disabled = true;
+              try {
+                const blob = await fetchMediaBlob(view, seq, index, part);
+                const url = URL.createObjectURL(blob);
+                const a = node('a');
+                a.href = url;
+                a.download = fileName(part) || `${label}.${type === 'audio' ? 'wav' : 'mp4'}`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              } catch { link.disabled = false; }
+            };
+            box.replaceChildren(node('span', 'missing', `[${label}] 浏览器无法播放，可下载原文件`), link);
+            return;
+          }
           const link = node('a', 'media-action', `下载${label}`);
           link.href = src;
           link.rel = 'noopener noreferrer';
+          link.referrerPolicy = 'no-referrer';
           link.download = '';
           box.replaceChildren(node('span', 'missing', `[${label}] 浏览器无法播放，可下载原文件`), link);
         };
+        // 插件页在 iframe 中可能没有携带 dashboard cookie（HTTP 下 Secure cookie
+        // 不会发送），直链会返回 Missing API key。失败后走 bridge 分片读取媒体，
+        // 拼成 Blob URL 播放，支持拖动进度条，也避免手机单次接收超大 base64。
+        const fallbackPlay = async () => {
+          if (!valid() || fellBack) return showFailed();
+          fellBack = true;
+          try {
+            const blob = await fetchMediaBlob(view, seq, index, part);
+            if (!valid()) return;
+            const url = URL.createObjectURL(blob);
+            player._blobUrl = url;
+            player.onerror = showFailed;
+            player.src = url;
+            player.load();
+            box.replaceChildren(player);
+            player.play().catch(() => { /* 浏览器限制异步播放时保留原生播放键。 */ });
+          } catch {
+            if (valid()) showFailed();
+          }
+        };
+        player.onerror = () => { if (valid()) fallbackPlay(); };
         player.src = src;
         box.replaceChildren(player);
         player.play().catch(() => { /* 浏览器限制异步播放时保留原生播放键。 */ });
@@ -694,6 +760,10 @@ function releaseMedia(row) {
   for (const player of row.querySelectorAll('.player')) {
     // Stop the network request too, not just playback.
     try { player.pause(); player.removeAttribute('src'); player.load(); } catch { /* already detached */ }
+    if (player._blobUrl) {
+      try { URL.revokeObjectURL(player._blobUrl); } catch { /* already revoked */ }
+      player._blobUrl = '';
+    }
   }
 }
 function plainBody(m) {
@@ -1007,7 +1077,7 @@ function restoreFields(d) {
   $('use-card').checked = !!d.useCard;
   $('keyboard-id').value = d.keyboard;
   for (const el of cardFields) el.value = d.card[el.dataset.card] || '';
-  $('formats').textContent = `单件 ≤ 5 MiB，可拖入或粘贴 · 图片 JPG / PNG · 视频 MP4 · 语音 ${d.kind === 'private' ? 'SILK' : 'MP3 / WAV / SILK'}`;
+  $('formats').textContent = '单件 ≤ 5 MiB，可拖入或粘贴 · 图片 JPG / PNG · 视频 MP4 · 语音 MP3 / WAV / SILK / OGG / FLAC / M4A / AMR（发送时自动转为 SILK）';
 }
 function hasContent(d) {
   return d.text.trim() || d.attachment?.data || d.useCard || d.mentions.size;
@@ -1144,8 +1214,9 @@ async function attach(d, files, requested) {
   const type = requested || attachmentType(file);
   if (type === 'video' && !/\.mp4$/i.test(file.name)) return report(d, '视频仅支持 MP4');
   if (type === 'audio') {
-    if (d.kind === 'private' && !/\.silk$/i.test(file.name)) return report(d, '私聊语音仅支持 SILK');
-    if (!/\.(mp3|wav|silk)$/i.test(file.name)) return report(d, '群聊语音仅支持 MP3、WAV、SILK');
+    if (!/\.(mp3|wav|silk|ogg|flac|m4a|amr|opus)$/i.test(file.name)) {
+      return report(d, '语音支持 MP3、WAV、SILK、OGG、FLAC、M4A、AMR，发送时自动转为 SILK');
+    }
   }
   if (type === 'image' && !/^image\/(jpeg|png)$/i.test(file.type) && !/\.(jpe?g|png)$/i.test(file.name)) {
     return report(d, '图片仅支持 JPG 或 PNG，其他格式可选“文件”发送');
@@ -1175,7 +1246,7 @@ let picker;
 function pickAttachment(type) {
   const d = current.draft;
   picker = { d, type };
-  const accept = { image: 'image/png,image/jpeg', video: '.mp4', audio: d.kind === 'group' ? '.mp3,.wav,.silk' : '.silk' };
+  const accept = { image: 'image/png,image/jpeg', video: '.mp4', audio: '.mp3,.wav,.silk,.ogg,.flac,.m4a,.amr,.opus' };
   $('file').accept = accept[type] || '';
   $('file').click();
 }
@@ -1321,7 +1392,7 @@ function poll() {
 }
 function showVersion() {
   $('sync').textContent = backendVersion ? `v${backendVersion} · 自动同步` : '自动同步';
-  if (backendVersion && backendVersion !== '0.9.8') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
+  if (backendVersion && backendVersion !== '0.9.12') $('list-error').textContent = '当前后台仍在使用旧版，请在插件管理中重载「群聊控制台」。';
 }
 async function refresh() {
   if (!connected) {

@@ -13,7 +13,7 @@ from starlette.responses import StreamingResponse
 
 from astrbot.api import logger
 
-from .core import composer, media_stream, sdk_outbox, sender, store
+from .core import audio_playback, composer, media_stream, sdk_outbox, sender, store
 from .core.directory import DirectoryMixin
 from .core.keyboards import check_keyboard
 from .core.materials import MaterialsMixin
@@ -72,6 +72,7 @@ class WebApiMixin(
             ("typing", "发送私聊输入状态", "POST"),
             ("media", "读取本会话的媒体流", "GET"),
             ("media_data", "读取本会话的媒体（base64 兼容）", "GET"),
+            ("media_chunk", "分片读取本会话媒体（bridge 兜底）", "GET"),
             ("search", "本地消息搜索", "GET"),
             ("workbench", "会话偏好", "GET"),
             ("preferences", "更新单会话偏好", "POST"),
@@ -109,7 +110,7 @@ class WebApiMixin(
         return jsonify(
             success=True,
             data={
-                "version": "0.9.8",
+                "version": "0.9.12",
                 "pending": await asyncio.to_thread(self.pending.size)
                 if hasattr(self, "pending")
                 else 0,
@@ -152,7 +153,7 @@ class WebApiMixin(
                 if key[1] == "private"
                 else ""
             )
-        return jsonify(success=True, data=rows, count=len(rows), version="0.9.8")
+        return jsonify(success=True, data=rows, count=len(rows), version="0.9.12")
 
     def _display_name(self, key: store.Scope, known: str, platform) -> str:
         _, kind, peer = key
@@ -321,7 +322,12 @@ class WebApiMixin(
         data = await asyncio.to_thread(self.log.media_bytes, scope, seq, index, archived)
         if not data:
             return error("媒体内容不可用"), None, None
-        return None, {"mime": meta["mime"], "seq": seq, "index": index}, data["content"]
+        body = data["content"]
+        mime = str(meta["mime"] or "application/octet-stream")
+        # 浏览器无法解码 SILK / AMR，读取时按需转成 PCM WAV；转换结果有缓存。
+        if mime.lower().startswith("audio/"):
+            body, mime = await audio_playback.convert_for_browser_async(body, mime)
+        return None, {"mime": mime, "seq": seq, "index": index}, body
 
     async def api_media_data(self):
         """Legacy JSON shape kept for the image fallback path only."""
@@ -331,6 +337,35 @@ class WebApiMixin(
         payload = await asyncio.to_thread(base64.b64encode, body)
         resp = jsonify(
             success=True, data=f"data:{meta['mime']};base64,{payload.decode('ascii')}"
+        )
+        resp.headers["Cache-Control"] = "private, no-store"
+        return resp
+
+    async def api_media_chunk(self):
+        """按分片返回媒体字节，避免 bridge 一次传超大 base64 导致移动端失败。"""
+        failure, meta, body = await self._media_payload()
+        if failure is not None:
+            return failure
+        try:
+            offset = int(request.args.get("offset", 0))
+            length = int(request.args.get("length", 512 * 1024))
+        except (TypeError, ValueError):
+            return error("分片参数错误")
+        if offset < 0 or length <= 0 or length > 2 * 1024 * 1024:
+            return error("分片参数错误")
+        total = len(body)
+        if offset > total:
+            offset = total
+        chunk = body[offset : offset + length]
+        resp = jsonify(
+            success=True,
+            data={
+                "mime": meta["mime"],
+                "total": total,
+                "offset": offset,
+                "eof": offset + len(chunk) >= total,
+                "base64": base64.b64encode(chunk).decode("ascii"),
+            },
         )
         resp.headers["Cache-Control"] = "private, no-store"
         return resp

@@ -150,9 +150,16 @@ def prepare(body: dict, kind: str, members: dict) -> tuple[dict, list[dict], str
                 ) from None
             allowed = {
                 "video": ("video/mp4",),
-                "audio": ("audio/silk", "audio/wav", "audio/mpeg")
-                if kind == "group"
-                else ("audio/silk",),
+                # 发送前统一转成 SILK，常见音频格式群聊 / 私聊均可选。
+                "audio": (
+                    "audio/silk",
+                    "audio/wav",
+                    "audio/mpeg",
+                    "audio/ogg",
+                    "audio/flac",
+                    "audio/amr",
+                    "audio/mp4",
+                ),
                 "image": ("image/png", "image/jpeg"),
             }
             if part["mime"] not in allowed[fmt]:

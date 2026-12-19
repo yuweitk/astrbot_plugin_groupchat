@@ -598,3 +598,49 @@ def test_pre_dispatch_capture_and_fallback(setup):
         await plugin.terminate()
 
     asyncio.run(run())
+
+
+def test_audio_converted_to_silk(setup, monkeypatch):
+    """上传 WAV 语音时应先转成 Tencent SILK 再按 file_type=3 上传。"""
+    import io
+    import math
+    import struct
+    import wave
+
+    plugin, platforms, app = setup
+    post = AsyncMock(side_effect=[(True, {"file_info": "ref"}), (True, {"id": "ok"})])
+    monkeypatch.setattr(sender, "_post", post)
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(
+            b"".join(
+                struct.pack("<h", int(8000 * math.sin(2 * math.pi * 440 * i / 16000)))
+                for i in range(1600)
+            )
+        )
+    wav = buf.getvalue()
+
+    fields, parts, _ = composer.prepare(
+        {
+            "media_b64": base64.b64encode(wav).decode(),
+            "media_type": "audio",
+            "file_name": "voice.wav",
+        },
+        "private",
+        {},
+    )
+    assert parts[0]["mime"] == "audio/wav"
+    assert asyncio.run(
+        sender.send(plugin.context, "U", kind="private", platform_id="万心", **fields)
+    )["ok"]
+    upload = post.await_args_list[0].args[2]
+    assert upload["file_type"] == 3
+    assert upload["file_name"] == "voice.silk"
+    assert base64.b64decode(upload["file_data"]).startswith(
+        (b"#!SILK_V3", b"\x02#!SILK_V3")
+    )
+    asyncio.run(plugin.terminate())
